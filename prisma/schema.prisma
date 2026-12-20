@@ -1,0 +1,166 @@
+// Tududu — Prisma schema
+// Database design translated from the supplied relational schema diagram.
+// Provider: MySQL
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  userId       Int      @id @default(autoincrement()) @map("user_id")
+  name         String   @db.VarChar(100)
+  email        String   @unique(map: "uq_user_email") @db.VarChar(255)
+  passwordHash String   @map("password_hash") @db.VarChar(255)
+  createdAt    DateTime @default(now()) @map("created_at") @db.DateTime(0)
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.DateTime(0)
+
+  categories         Category[]
+  tasks              Task[]
+  refreshTokens      RefreshToken[]
+  emailNotifications EmailNotification[]
+  sharedTasks        TaskShare[]        @relation("InvitedUserShares")
+
+  @@map("user")
+}
+
+model Category {
+  categoryId   Int      @id @default(autoincrement()) @map("category_id")
+  userId       Int      @map("user_id")
+  categoryName String   @map("category_name") @db.VarChar(100)
+  createdAt    DateTime @default(now()) @map("created_at") @db.DateTime(0)
+
+  user  User   @relation(fields: [userId], references: [userId], onDelete: Cascade)
+  tasks Task[]
+
+  @@unique([userId, categoryName], map: "uq_category_user_name")
+  @@map("category")
+}
+
+model Task {
+  taskId      Int       @id @default(autoincrement()) @map("task_id")
+  userId      Int       @map("user_id")
+  categoryId  Int?      @map("category_id")
+  title       String    @db.VarChar(255)
+  description String?   @db.Text
+  deadline    DateTime? @db.Date
+  isCompleted Boolean   @default(false) @map("is_completed")
+  completedAt DateTime? @map("completed_at") @db.DateTime(0)
+  isSubmitted Boolean   @default(false) @map("is_submitted")
+  submittedAt DateTime? @map("submitted_at") @db.DateTime(0)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.DateTime(0)
+  updatedAt   DateTime  @updatedAt @map("updated_at") @db.DateTime(0)
+
+  user               User                @relation(fields: [userId], references: [userId], onDelete: Cascade)
+  category           Category?           @relation(fields: [categoryId], references: [categoryId], onDelete: SetNull)
+  subtasks           Subtask[]
+  attachments        Attachment[]
+  workingPlans       WorkingPlan[]
+  emailNotifications EmailNotification[]
+  shares             TaskShare[]
+
+  @@map("task")
+}
+
+model Subtask {
+  subtaskId  Int      @id @default(autoincrement()) @map("subtask_id")
+  taskId     Int      @map("task_id")
+  title      String   @db.VarChar(255)
+  isCompleted Boolean @default(false) @map("is_completed")
+  createdAt  DateTime @default(now()) @map("created_at") @db.DateTime(0)
+
+  task         Task          @relation(fields: [taskId], references: [taskId], onDelete: Cascade)
+  workingPlans WorkingPlan[]
+
+  @@map("subtask")
+}
+
+model Attachment {
+  attachmentId Int      @id @default(autoincrement()) @map("attachment_id")
+  taskId       Int      @map("task_id")
+  fileName     String   @map("file_name") @db.VarChar(255)
+  filePath     String   @map("file_path") @db.VarChar(500)
+  uploadedAt   DateTime @default(now()) @map("uploaded_at") @db.DateTime(0)
+
+  task Task @relation(fields: [taskId], references: [taskId], onDelete: Cascade)
+
+  @@map("attachment")
+}
+
+model WorkingPlan {
+  planId      Int      @id @default(autoincrement()) @map("plan_id")
+  taskId      Int      @map("task_id")
+  subtaskId   Int?     @map("subtask_id")
+  plannedDate DateTime @map("planned_date") @db.Date
+  createdAt   DateTime @default(now()) @map("created_at") @db.DateTime(0)
+
+  task    Task     @relation(fields: [taskId], references: [taskId], onDelete: Cascade)
+  subtask Subtask? @relation(fields: [subtaskId], references: [subtaskId], onDelete: Cascade)
+
+  @@unique([taskId, subtaskId, plannedDate], map: "uq_working_plan_task_subtask_date")
+  @@map("working_plan")
+}
+
+enum TaskShareType {
+  EMAIL_INVITE
+  ACCESS_LINK
+}
+
+enum TaskSharePermission {
+  VIEWER
+  EDITOR
+}
+
+model TaskShare {
+  shareId       Int                 @id @default(autoincrement()) @map("share_id")
+  taskId        Int                 @map("task_id")
+  shareType     TaskShareType       @map("share_type")
+  permission    TaskSharePermission @default(VIEWER)
+  invitedEmail  String?             @map("invited_email") @db.VarChar(255)
+  invitedUserId Int?                @map("invited_user_id")
+  shareToken    String?             @unique(map: "uq_task_share_token") @map("share_token") @db.VarChar(128)
+  expiresAt     DateTime?           @map("expires_at") @db.DateTime(0)
+  revokedAt     DateTime?           @map("revoked_at") @db.DateTime(0)
+  createdAt     DateTime            @default(now()) @map("created_at") @db.DateTime(0)
+  updatedAt     DateTime            @updatedAt @map("updated_at") @db.DateTime(0)
+
+  task        Task  @relation(fields: [taskId], references: [taskId], onDelete: Cascade)
+  invitedUser User? @relation("InvitedUserShares", fields: [invitedUserId], references: [userId], onDelete: Cascade)
+
+  @@unique([taskId, invitedEmail], map: "uq_task_share_task_email")
+  @@map("task_share")
+}
+
+model RefreshToken {
+  refreshTokenId Int       @id @default(autoincrement()) @map("refresh_token_id")
+  userId         Int       @map("user_id")
+  tokenHash      String    @unique(map: "uq_refresh_token_hash") @map("token_hash") @db.VarChar(255)
+  expiresAt      DateTime  @map("expires_at") @db.DateTime(0)
+  revokedAt      DateTime? @map("revoked_at") @db.DateTime(0)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.DateTime(0)
+
+  user User @relation(fields: [userId], references: [userId], onDelete: Cascade)
+
+  @@map("refresh_token")
+}
+
+model EmailNotification {
+  notificationId Int       @id @default(autoincrement()) @map("notification_id")
+  userId         Int       @map("user_id")
+  taskId         Int?      @map("task_id")
+  type           String    @db.VarChar(50)
+  scheduledAt    DateTime  @map("scheduled_at") @db.DateTime(0)
+  sentAt         DateTime? @map("sent_at") @db.DateTime(0)
+  status         String    @db.VarChar(30)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.DateTime(0)
+
+  user User  @relation(fields: [userId], references: [userId], onDelete: Cascade)
+  task Task? @relation(fields: [taskId], references: [taskId], onDelete: Cascade)
+
+  @@unique([userId, taskId, type, scheduledAt], map: "uq_email_notification_user_task_type_schedule")
+  @@map("email_notification")
+}
