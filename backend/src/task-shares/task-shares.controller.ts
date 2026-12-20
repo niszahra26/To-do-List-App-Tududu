@@ -11,118 +11,83 @@ import {
   Post,
   UseGuards,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { Throttle } from '@nestjs/throttler';
-import { Task, TaskShare, TaskSharePermission } from '@prisma/client';
+import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { AuthenticatedUser, CurrentUser } from '../auth/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
-import {
-  CreateAccessLinkDto,
-  InviteByEmailDto,
-  UpdateSharedTaskDto,
-} from './dto/task-share.dto';
+import { InviteByEmailDto, UpdateShareRoleDto } from './dto/task-share.dto';
 import { TaskSharesService } from './task-shares.service';
 
 @ApiTags('task-shares')
+@ApiBearerAuth()
+@UseGuards(JwtAuthGuard)
 @Controller()
 export class TaskSharesController {
   constructor(private readonly taskSharesService: TaskSharesService) {}
 
   @Get('tasks/shared-with-me')
-  @UseGuards(JwtAuthGuard)
-  @ApiBearerAuth()
-  @ApiOperation({ summary: 'List tasks shared with the authenticated user via email' })
-  listSharedWithMe(
-    @CurrentUser() user: AuthenticatedUser,
-  ): Promise<Array<{ shareId: number; permission: TaskSharePermission; task: Task }>> {
-    return this.taskSharesService.listSharedWithMe(user.userId, user.email);
+  @ApiOperation({ summary: 'List accepted shared tasks and pending invitations for current user' })
+  @ApiResponse({ status: 200, description: 'Accepted shared tasks and pending requests returned.' })
+  listSharedWithMe(@CurrentUser() user: AuthenticatedUser) {
+    return this.taskSharesService.listSharedWithMe(user.userId);
   }
 
   @Get('tasks/:taskId/shares')
-  @UseGuards(JwtAuthGuard)
-  @ApiBearerAuth()
-  @ApiOperation({ summary: 'List sharing records for an owned task' })
+  @ApiOperation({ summary: 'List collaborators and invitations for an owned task' })
   listForTask(
     @CurrentUser() user: AuthenticatedUser,
     @Param('taskId', ParseIntPipe) taskId: number,
-  ): Promise<TaskShare[]> {
-    return this.taskSharesService.listSharesForTask(user.userId, taskId);
+  ) {
+    return this.taskSharesService.listForTask(user.userId, taskId);
   }
 
   @Post('tasks/:taskId/shares/email')
-  @UseGuards(JwtAuthGuard)
-  @ApiBearerAuth()
-  @ApiOperation({ summary: 'Share a task via email invitation (no expiration until revoked)' })
+  @ApiOperation({ summary: 'Invite a registered Tududu user by email to a task' })
+  @ApiResponse({ status: 201, description: 'Invitation created and notification sent.' })
   inviteByEmail(
     @CurrentUser() user: AuthenticatedUser,
     @Param('taskId', ParseIntPipe) taskId: number,
     @Body() dto: InviteByEmailDto,
-  ): Promise<TaskShare> {
-    return this.taskSharesService.inviteByEmail(user.userId, user.email, taskId, dto);
+  ) {
+    return this.taskSharesService.inviteByEmail(user.userId, taskId, dto);
   }
 
-  @Post('tasks/:taskId/shares/link')
-  @UseGuards(JwtAuthGuard)
-  @ApiBearerAuth()
-  @ApiOperation({ summary: 'Create an unguessable access link (expires in 30 days)' })
-  createAccessLink(
-    @CurrentUser() user: AuthenticatedUser,
-    @Param('taskId', ParseIntPipe) taskId: number,
-    @Body() dto: CreateAccessLinkDto,
-  ): Promise<TaskShare> {
-    return this.taskSharesService.createAccessLink(user.userId, taskId, dto);
-  }
-
-  @Post('task-shares/:shareId/regenerate')
-  @UseGuards(JwtAuthGuard)
-  @ApiBearerAuth()
-  @ApiOperation({ summary: 'Regenerate an access link token and reset 30-day expiration' })
-  regenerateLink(
+  @Post('task-shares/:shareId/accept')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Accept a pending task share invitation' })
+  accept(
     @CurrentUser() user: AuthenticatedUser,
     @Param('shareId', ParseIntPipe) shareId: number,
-  ): Promise<TaskShare> {
-    return this.taskSharesService.regenerateLink(user.userId, shareId);
+  ) {
+    return this.taskSharesService.respondToInvitation(user.userId, shareId, true);
   }
 
-  @Post('task-shares/:shareId/extend')
-  @UseGuards(JwtAuthGuard)
-  @ApiBearerAuth()
-  @ApiOperation({ summary: 'Extend an access link expiration by 30 days' })
-  extendLink(
+  @Post('task-shares/:shareId/decline')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Decline a pending task share invitation' })
+  decline(
     @CurrentUser() user: AuthenticatedUser,
     @Param('shareId', ParseIntPipe) shareId: number,
-  ): Promise<TaskShare> {
-    return this.taskSharesService.extendLink(user.userId, shareId);
+  ) {
+    return this.taskSharesService.respondToInvitation(user.userId, shareId, false);
+  }
+
+  @Patch('task-shares/:shareId/role')
+  @ApiOperation({ summary: 'Update a collaborator role (Viewer or Editor)' })
+  updateRole(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('shareId', ParseIntPipe) shareId: number,
+    @Body() dto: UpdateShareRoleDto,
+  ) {
+    return this.taskSharesService.updateRole(user.userId, shareId, dto);
   }
 
   @Delete('task-shares/:shareId')
-  @UseGuards(JwtAuthGuard)
-  @ApiBearerAuth()
   @HttpCode(HttpStatus.NO_CONTENT)
-  @ApiOperation({ summary: 'Revoke a task share' })
+  @ApiOperation({ summary: 'Revoke a task share invitation or collaborator access' })
   revoke(
     @CurrentUser() user: AuthenticatedUser,
     @Param('shareId', ParseIntPipe) shareId: number,
-  ): Promise<void> {
-    return this.taskSharesService.revokeShare(user.userId, shareId);
-  }
-
-  @Get('task-shares/link/:token')
-  @Throttle({ default: { limit: 30, ttl: 60_000 } })
-  @ApiOperation({ summary: 'Access a shared task using an access link token' })
-  getByToken(
-    @Param('token') token: string,
-  ): Promise<{ permission: TaskSharePermission; expiresAt: Date | null; task: Task }> {
-    return this.taskSharesService.getSharedByToken(token);
-  }
-
-  @Patch('task-shares/link/:token')
-  @Throttle({ default: { limit: 30, ttl: 60_000 } })
-  @ApiOperation({ summary: 'Edit a shared task using an Editor access link token' })
-  updateByToken(
-    @Param('token') token: string,
-    @Body() dto: UpdateSharedTaskDto,
-  ): Promise<Task> {
-    return this.taskSharesService.updateSharedByToken(token, dto);
+  ) {
+    return this.taskSharesService.revoke(user.userId, shareId);
   }
 }

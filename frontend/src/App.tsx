@@ -12,7 +12,7 @@ import { LoginPage } from './pages/Auth/LoginPage';
 import { RegisterPage } from './pages/Auth/RegisterPage';
 import { DashboardPage } from './pages/Dashboard/DashboardPage';
 import { ProfilePage } from './pages/Profile/ProfilePage';
-import { SharedTaskPage } from './pages/SharedTask/SharedTaskPage';
+import { SharedWithYouPage } from './pages/SharedWithYou/SharedWithYouPage';
 import { TasksPage } from './pages/Tasks/TasksPage';
 import { WorkingPlanPage } from './pages/WorkingPlan/WorkingPlanPage';
 
@@ -51,6 +51,15 @@ function AuthenticatedShell({ children }: { children: ReactNode }) {
           >
             Working Plan
           </NavLink>
+          <span className={styles.navDivider} aria-hidden="true" />
+          <NavLink
+            to="/shared-with-you"
+            className={({ isActive }) =>
+              isActive ? `${styles.navLink} ${styles.navLinkActive}` : styles.navLink
+            }
+          >
+            Shared With You
+          </NavLink>
         </nav>
         <div className={styles.rightGroup}>
           <NavLink
@@ -79,7 +88,16 @@ export function AppRoutes() {
     <Routes>
       <Route path="/login" element={<LoginPage />} />
       <Route path="/register" element={<RegisterPage />} />
-      <Route path="/shared/:token" element={<SharedTaskPage />} />
+      <Route
+        path="/shared-with-you"
+        element={
+          <ProtectedRoute>
+            <AuthenticatedShell>
+              <SharedWithYouPage />
+            </AuthenticatedShell>
+          </ProtectedRoute>
+        }
+      />
       <Route
         path="/dashboard"
         element={

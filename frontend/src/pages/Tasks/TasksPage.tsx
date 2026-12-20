@@ -6,15 +6,13 @@ import { CalendarGrid, type CalendarEntry } from '../../components/CalendarGrid/
 import { TaskDetailModal } from '../../components/TaskDetailModal/TaskDetailModal';
 import { categoryService } from '../../services/categoryService';
 import { taskService } from '../../services/taskService';
-import { taskShareService } from '../../services/taskShareService';
 import { workingPlanService } from '../../services/workingPlanService';
-import { Category, SharedWithMeItem, Task, WorkingPlan } from '../../types';
+import { Category, Task, WorkingPlan } from '../../types';
 import { getTaskStatusLabel, groupTasksByDeadline } from '../../utils/taskStatus';
 import styles from './TasksPage.module.css';
 
 export function TasksPage() {
   const [tasks, setTasks] = useState<Task[]>([]);
-  const [sharedWithMe, setSharedWithMe] = useState<SharedWithMeItem[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [existingPlans, setExistingPlans] = useState<WorkingPlan[]>([]);
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
@@ -33,15 +31,13 @@ export function TasksPage() {
     setIsLoading(true);
     setError(null);
     try {
-      const [loadedTasks, loadedCategories, loadedShared, loadedPlans] = await Promise.all([
+      const [loadedTasks, loadedCategories, loadedPlans] = await Promise.all([
         taskService.list({ category: selectedCategory, search }),
         categoryService.list(),
-        taskShareService.listSharedWithMe().catch(() => [] as SharedWithMeItem[]),
         workingPlanService.list().catch(() => [] as WorkingPlan[]),
       ]);
       setTasks(loadedTasks);
       setCategories(loadedCategories);
-      setSharedWithMe(loadedShared);
       setExistingPlans(loadedPlans);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load tasks');
@@ -377,55 +373,6 @@ export function TasksPage() {
             </ul>
           </section>
         ))
-      )}
-
-      {sharedWithMe.length > 0 && (
-        <section className={styles.card} aria-label="Shared with me">
-          <h2 className={styles.sectionTitle}>Shared With Me</h2>
-          <ul className={styles.list}>
-            {sharedWithMe.map((item) => (
-              <li key={item.shareId} className={styles.taskCard}>
-                <div>
-                  <strong className={styles.taskTitle}>{item.task.title}</strong>
-                  <div className={styles.meta}>
-                    <span className={styles.badge}>{item.permission}</span>
-                    <span className={styles.badge}>{getTaskStatusLabel(item.task)}</span>
-                    {item.task.deadline && (
-                      <span>
-                        Due: {item.task.deadline.slice(0, 10)}
-                        {item.task.deadlineTime ? ` ${item.task.deadlineTime}` : ''}
-                      </span>
-                    )}
-                  </div>
-                </div>
-                {item.permission === 'EDITOR' && (
-                  <Button
-                    variant="secondary"
-                    onClick={async () => {
-                      setError(null);
-                      try {
-                        const updated = await taskService.update(item.task.taskId, {
-                          isCompleted: !item.task.isCompleted,
-                        });
-                        setSharedWithMe((prev) =>
-                          prev.map((s) =>
-                            s.shareId === item.shareId ? { ...s, task: updated } : s,
-                          ),
-                        );
-                      } catch (err) {
-                        setError(
-                          err instanceof Error ? err.message : 'Failed to update shared task',
-                        );
-                      }
-                    }}
-                  >
-                    {item.task.isCompleted ? 'Reopen' : 'Mark Completed'}
-                  </Button>
-                )}
-              </li>
-            ))}
-          </ul>
-        </section>
       )}
 
       {showAddTaskModal && (

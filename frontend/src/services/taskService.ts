@@ -17,6 +17,7 @@ export interface UpdateTaskPayload {
   categoryId?: number | null;
   isCompleted?: boolean;
   isSubmitted?: boolean;
+  expectedUpdatedAt?: string;
 }
 
 export const taskService = {
@@ -37,6 +38,10 @@ export const taskService = {
       method: 'POST',
       body: JSON.stringify(payload),
     });
+  },
+
+  getOne(taskId: number): Promise<Task> {
+    return apiFetch<Task>(`/tasks/${taskId}`);
   },
 
   update(taskId: number, payload: UpdateTaskPayload): Promise<Task> {

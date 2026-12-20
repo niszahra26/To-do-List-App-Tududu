@@ -1,11 +1,11 @@
 import {
   BadRequestException,
-  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 import { Attachment } from '@prisma/client';
 import * as path from 'path';
+import { TaskAccessService } from '../common/auth/task-access.service';
 import { LocalStorageService } from '../common/storage/local-storage.service';
 import { PrismaService } from '../prisma/prisma.service';
 
@@ -80,6 +80,7 @@ export class AttachmentsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly storage: LocalStorageService,
+    private readonly taskAccess: TaskAccessService,
   ) {
     this.maxFileSizeBytes = Number(
       process.env.MAX_FILE_SIZE_BYTES ?? MAX_ATTACHMENT_SIZE_BYTES,
@@ -95,13 +96,7 @@ export class AttachmentsService {
       throw new BadRequestException('At least one file is required');
     }
 
-    const task = await this.prisma.task.findUnique({ where: { taskId } });
-    if (!task) {
-      throw new NotFoundException('Task not found');
-    }
-    if (task.userId !== userId) {
-      throw new ForbiddenException('You do not have access to this task');
-    }
+    await this.taskAccess.assertAccess(userId, taskId, 'EDITOR');
 
     const existingCount = await this.prisma.attachment.count({ where: { taskId } });
     if (existingCount + files.length > MAX_ATTACHMENTS_PER_TASK) {
@@ -163,14 +158,11 @@ export class AttachmentsService {
   }> {
     const attachment = await this.prisma.attachment.findUnique({
       where: { attachmentId },
-      include: { task: { select: { userId: true } } },
     });
     if (!attachment) {
       throw new NotFoundException('Attachment not found');
     }
-    if (attachment.task.userId !== userId) {
-      throw new ForbiddenException('You do not have access to this attachment');
-    }
+    await this.taskAccess.assertAccess(userId, attachment.taskId, 'VIEWER');
 
     const ext = path.extname(attachment.fileName).toLowerCase();
     const spec = FORMAT_SPECS[ext];
@@ -189,14 +181,11 @@ export class AttachmentsService {
   async remove(userId: number, attachmentId: number): Promise<void> {
     const attachment = await this.prisma.attachment.findUnique({
       where: { attachmentId },
-      include: { task: { select: { userId: true } } },
     });
     if (!attachment) {
       throw new NotFoundException('Attachment not found');
     }
-    if (attachment.task.userId !== userId) {
-      throw new ForbiddenException('You do not have access to this attachment');
-    }
+    await this.taskAccess.assertAccess(userId, attachment.taskId, 'EDITOR');
 
     await this.prisma.attachment.delete({ where: { attachmentId } });
     await this.storage.deleteFile(attachment.filePath);

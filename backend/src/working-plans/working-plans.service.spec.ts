@@ -5,6 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
+import { TaskAccessService } from '../common/auth/task-access.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { WorkingPlansService } from './working-plans.service';
 
@@ -12,6 +13,7 @@ describe('WorkingPlansService', () => {
   let service: WorkingPlansService;
   let prisma: {
     task: { findUnique: jest.Mock };
+    taskShare: { findUnique: jest.Mock };
     subtask: { findUnique: jest.Mock };
     workingPlan: {
       findMany: jest.Mock;
@@ -26,6 +28,7 @@ describe('WorkingPlansService', () => {
   beforeEach(async () => {
     prisma = {
       task: { findUnique: jest.fn() },
+      taskShare: { findUnique: jest.fn().mockResolvedValue(null) },
       subtask: { findUnique: jest.fn() },
       workingPlan: {
         findMany: jest.fn(),
@@ -38,7 +41,11 @@ describe('WorkingPlansService', () => {
     };
 
     const module: TestingModule = await Test.createTestingModule({
-      providers: [WorkingPlansService, { provide: PrismaService, useValue: prisma }],
+      providers: [
+        WorkingPlansService,
+        TaskAccessService,
+        { provide: PrismaService, useValue: prisma },
+      ],
     }).compile();
 
     service = module.get<WorkingPlansService>(WorkingPlansService);
@@ -144,6 +151,7 @@ describe('WorkingPlansService', () => {
     });
 
     it('updates plannedDate for owned working plan', async () => {
+      prisma.task.findUnique.mockResolvedValue({ taskId: 1, userId: 5 });
       prisma.workingPlan.findUnique.mockResolvedValue({
         planId: 1,
         taskId: 1,
@@ -163,16 +171,20 @@ describe('WorkingPlansService', () => {
 
   describe('remove', () => {
     it('throws ForbiddenException when deleting another user working plan', async () => {
+      prisma.task.findUnique.mockResolvedValue({ taskId: 1, userId: 99 });
       prisma.workingPlan.findUnique.mockResolvedValue({
         planId: 1,
+        taskId: 1,
         task: { userId: 99 },
       });
       await expect(service.remove(5, 1)).rejects.toThrow(ForbiddenException);
     });
 
     it('deletes owned working plan', async () => {
+      prisma.task.findUnique.mockResolvedValue({ taskId: 1, userId: 5 });
       prisma.workingPlan.findUnique.mockResolvedValue({
         planId: 1,
+        taskId: 1,
         task: { userId: 5 },
       });
       prisma.workingPlan.delete.mockResolvedValue({});

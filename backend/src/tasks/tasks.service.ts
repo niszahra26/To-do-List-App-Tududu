@@ -1,10 +1,12 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 import { Prisma, Task } from '@prisma/client';
+import { TaskAccessService } from '../common/auth/task-access.service';
 import { LocalStorageService } from '../common/storage/local-storage.service';
 import { parseDateOnly } from '../common/utils/date.util';
 import { buildTaskUpdateData } from '../common/utils/task-update.util';
@@ -21,6 +23,7 @@ export class TasksService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly storage: LocalStorageService,
+    private readonly taskAccess: TaskAccessService,
   ) {}
 
   async findAllForUser(userId: number, query: TaskFilterQuery = {}): Promise<Task[]> {
@@ -51,11 +54,13 @@ export class TasksService {
     });
   }
 
-  async findOneForUser(userId: number, taskId: number): Promise<Task> {
+  async findOneForUser(userId: number, taskId: number) {
+    const { role } = await this.taskAccess.assertAccess(userId, taskId, 'VIEWER');
     const task = await this.prisma.task.findUnique({
       where: { taskId },
       include: {
-        category: true,
+        category: role === 'OWNER',
+        user: { select: { userId: true, name: true } },
         subtasks: { orderBy: { createdAt: 'asc' } },
         attachments: { orderBy: { uploadedAt: 'asc' } },
         workingPlans: { orderBy: { plannedDate: 'asc' } },
@@ -64,10 +69,11 @@ export class TasksService {
     if (!task) {
       throw new NotFoundException('Task not found');
     }
-    if (task.userId !== userId) {
-      throw new ForbiddenException('You do not have access to this task');
-    }
-    return task;
+    return {
+      ...task,
+      ...(role !== 'OWNER' ? { categoryId: null, category: null } : {}),
+      currentUserRole: role,
+    };
   }
 
   async create(userId: number, dto: CreateTaskDto): Promise<Task> {
@@ -99,27 +105,23 @@ export class TasksService {
     });
   }
 
-  async update(userId: number, taskId: number, dto: UpdateTaskDto): Promise<Task> {
-    const existing = await this.prisma.task.findUnique({ where: { taskId } });
-    if (!existing) {
-      throw new NotFoundException('Task not found');
-    }
-    if (existing.userId !== userId) {
-      const editorShare = await this.prisma.taskShare?.findFirst({
-        where: {
-          taskId,
-          shareType: 'EMAIL_INVITE',
-          permission: 'EDITOR',
-          revokedAt: null,
-          invitedUserId: userId,
-        },
-      });
-      if (!editorShare) {
-        throw new ForbiddenException('You do not have access to this task');
-      }
+  async update(userId: number, taskId: number, dto: UpdateTaskDto) {
+    const { task: existing, role } = await this.taskAccess.assertAccess(
+      userId,
+      taskId,
+      'EDITOR',
+    );
+
+    if (
+      dto.expectedUpdatedAt &&
+      new Date(dto.expectedUpdatedAt).getTime() !== existing.updatedAt.getTime()
+    ) {
+      throw new ConflictException(
+        'This task was updated by another collaborator. Please refresh and try again.',
+      );
     }
 
-    if (dto.categoryId !== undefined && dto.categoryId !== null) {
+    if (role === 'OWNER' && dto.categoryId !== undefined && dto.categoryId !== null) {
       await this.assertCategoryOwnership(userId, dto.categoryId);
     }
 
@@ -136,42 +138,37 @@ export class TasksService {
       throw new BadRequestException('Both deadline date and deadline time must be provided together');
     }
 
-    const data = buildTaskUpdateData(existing, {
+    const effectiveDto: UpdateTaskDto = {
       ...dto,
       ...(dto.deadline === null ? { deadlineTime: null } : {}),
-    });
+      // Collaborators do not see or modify the owner's category
+      ...(role !== 'OWNER' ? { categoryId: undefined } : {}),
+    };
+    delete effectiveDto.expectedUpdatedAt;
 
-    return this.prisma.task.update({
+    const data = buildTaskUpdateData(existing, effectiveDto);
+
+    const updated = await this.prisma.task.update({
       where: { taskId },
       data,
       include: {
-        category: true,
+        category: role === 'OWNER',
+        user: { select: { userId: true, name: true } },
         subtasks: { orderBy: { createdAt: 'asc' } },
         attachments: { orderBy: { uploadedAt: 'asc' } },
         workingPlans: { orderBy: { plannedDate: 'asc' } },
       },
     });
+
+    return {
+      ...updated,
+      ...(role !== 'OWNER' ? { categoryId: null, category: null } : {}),
+      currentUserRole: role,
+    };
   }
 
   async remove(userId: number, taskId: number): Promise<void> {
-    const existing = await this.prisma.task.findUnique({ where: { taskId } });
-    if (!existing) {
-      throw new NotFoundException('Task not found');
-    }
-    if (existing.userId !== userId) {
-      const editorShare = await this.prisma.taskShare?.findFirst({
-        where: {
-          taskId,
-          shareType: 'EMAIL_INVITE',
-          permission: 'EDITOR',
-          revokedAt: null,
-          invitedUserId: userId,
-        },
-      });
-      if (!editorShare) {
-        throw new ForbiddenException('You do not have access to this task');
-      }
-    }
+    await this.taskAccess.assertAccess(userId, taskId, 'OWNER');
 
     const attachments = await this.prisma.attachment.findMany({
       where: { taskId },

@@ -1,86 +1,77 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { taskShareService } from '../../services/taskShareService';
 import { TaskShare, TaskSharePermission } from '../../types';
 import { Button } from '../Button/Button';
 import { Modal } from '../Modal/Modal';
+import { useToast } from '../Toast/useToast';
 import styles from './ShareTaskPanel.module.css';
-
-type ShareOption = 'email' | 'link_viewer' | 'link_editor';
 
 interface ShareTaskModalProps {
   taskId: number;
   onClose: () => void;
 }
 
-export function ShareTaskModal({ taskId, onClose }: ShareTaskModalProps) {
-  const [shares, setShares] = useState<TaskShare[]>([]);
-  const [selectedOption, setSelectedOption] = useState<ShareOption>('link_viewer');
-  const [email, setEmail] = useState('');
-  const [emailPerm, setEmailPerm] = useState<TaskSharePermission>('VIEWER');
-  const [error, setError] = useState<string | null>(null);
-  const [isSaving, setIsSaving] = useState(false);
+const STATUS_LABELS: Record<TaskShare['status'], string> = {
+  PENDING: 'Pending',
+  ACCEPTED: 'Accepted',
+  DECLINED: 'Declined',
+  REVOKED: 'Revoked',
+};
 
-  useEffect(() => {
-    taskShareService
-      .listForTask(taskId)
-      .then((list) => {
-        setShares(list);
-        const active = list.find((s) => !s.revokedAt);
-        if (active) {
-          if (active.shareType === 'EMAIL_INVITE') {
-            setSelectedOption('email');
-            setEmail(active.invitedEmail ?? '');
-            setEmailPerm(active.permission);
-          } else {
-            setSelectedOption(active.permission === 'EDITOR' ? 'link_editor' : 'link_viewer');
-          }
-        }
-      })
-      .catch((err) => setError(err instanceof Error ? err.message : 'Failed to load shares'));
+export function ShareTaskModal({ taskId, onClose }: ShareTaskModalProps) {
+  const { showSuccess, showError } = useToast();
+  const [shares, setShares] = useState<TaskShare[]>([]);
+  const [email, setEmail] = useState('');
+  const [permission, setPermission] = useState<TaskSharePermission>('VIEWER');
+  const [error, setError] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const loadShares = useCallback(async () => {
+    try {
+      const list = await taskShareService.listForTask(taskId);
+      setShares(list);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load collaborators.');
+    }
   }, [taskId]);
 
-  async function handleSave(event: FormEvent) {
+  useEffect(() => {
+    void loadShares();
+  }, [loadShares]);
+
+  async function handleInvite(event: FormEvent) {
     event.preventDefault();
+    const trimmed = email.trim();
+    if (!trimmed) {
+      setError('Please enter a registered Tududu user email address.');
+      return;
+    }
     setError(null);
-    setIsSaving(true);
+    setIsSubmitting(true);
     try {
-      let created: TaskShare;
-      if (selectedOption === 'email') {
-        if (!email.trim()) {
-          setError('Please enter an email address.');
-          setIsSaving(false);
-          return;
-        }
-        created = await taskShareService.inviteByEmail(taskId, email.trim(), emailPerm, true);
-      } else {
-        const perm: TaskSharePermission = selectedOption === 'link_editor' ? 'EDITOR' : 'VIEWER';
-        created = await taskShareService.createAccessLink(taskId, perm, true);
-      }
-      setShares([created]);
+      await taskShareService.inviteByEmail(taskId, trimmed, permission);
+      setEmail('');
+      await loadShares();
+      showSuccess('Invitation sent');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to save sharing settings');
+      const msg = err instanceof Error ? err.message : 'Failed to send invitation.';
+      setError(msg);
+      showError(msg);
     } finally {
-      setIsSaving(false);
+      setIsSubmitting(false);
     }
   }
 
-  async function handleRegenerate(shareId: number) {
+  async function handleRoleChange(shareId: number, nextRole: TaskSharePermission) {
     setError(null);
     try {
-      const updated = await taskShareService.regenerateLink(shareId);
-      setShares([updated]);
+      const updated = await taskShareService.updateRole(shareId, nextRole);
+      setShares((prev) => prev.map((s) => (s.shareId === shareId ? updated : s)));
+      showSuccess('Collaborator role updated');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to regenerate link');
-    }
-  }
-
-  async function handleExtend(shareId: number) {
-    setError(null);
-    try {
-      const updated = await taskShareService.extendLink(shareId);
-      setShares([updated]);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to extend link');
+      const msg = err instanceof Error ? err.message : 'Failed to update role.';
+      setError(msg);
+      showError(msg);
     }
   }
 
@@ -88,109 +79,92 @@ export function ShareTaskModal({ taskId, onClose }: ShareTaskModalProps) {
     setError(null);
     try {
       await taskShareService.revoke(shareId);
-      setShares([]);
+      setShares((prev) => prev.filter((s) => s.shareId !== shareId));
+      showSuccess('Access revoked');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to revoke share');
+      const msg = err instanceof Error ? err.message : 'Failed to revoke access.';
+      setError(msg);
+      showError(msg);
     }
   }
 
-  const activeShare = shares.find((s) => !s.revokedAt);
-
   return (
     <Modal title="Share Task" onClose={onClose}>
-      <form className={styles.panel} onSubmit={handleSave}>
+      <div className={styles.panel}>
         {error && (
-          <span className={styles.error} role="alert">
+          <div className={styles.error} role="alert">
             {error}
-          </span>
-        )}
-
-        <label className={styles.row}>
-          <input
-            type="radio"
-            name="share-mode"
-            checked={selectedOption === 'email'}
-            onChange={() => setSelectedOption('email')}
-          />
-          <span>Invite via Email</span>
-        </label>
-
-        {selectedOption === 'email' && (
-          <div className={styles.row}>
-            <input
-              aria-label="Invite email address"
-              className={styles.input}
-              type="email"
-              placeholder="student@its.ac.id"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-            />
-            <select
-              aria-label="Email permission"
-              className={styles.select}
-              value={emailPerm}
-              onChange={(e) => setEmailPerm(e.target.value as TaskSharePermission)}
-            >
-              <option value="VIEWER">Viewer</option>
-              <option value="EDITOR">Editor</option>
-            </select>
           </div>
         )}
 
-        <label className={styles.row}>
+        <form className={styles.row} onSubmit={handleInvite}>
           <input
-            type="radio"
-            name="share-mode"
-            checked={selectedOption === 'link_viewer'}
-            onChange={() => setSelectedOption('link_viewer')}
+            aria-label="Collaborator email"
+            type="email"
+            className={styles.input}
+            placeholder="Registered user email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            required
           />
-          <span>Anyone with Link (Viewer)</span>
-        </label>
-
-        <label className={styles.row}>
-          <input
-            type="radio"
-            name="share-mode"
-            checked={selectedOption === 'link_editor'}
-            onChange={() => setSelectedOption('link_editor')}
-          />
-          <span>Anyone with Link (Editor)</span>
-        </label>
-
-        <div className={styles.row}>
-          <Button type="submit" disabled={isSaving}>
-            {isSaving ? 'Saving...' : 'Save'}
+          <select
+            aria-label="Collaborator role"
+            className={styles.select}
+            value={permission}
+            onChange={(e) => setPermission(e.target.value as TaskSharePermission)}
+          >
+            <option value="VIEWER">Viewer</option>
+            <option value="EDITOR">Editor</option>
+          </select>
+          <Button type="submit" disabled={isSubmitting}>
+            {isSubmitting ? 'Sending...' : 'Send Invite'}
           </Button>
-          <Button type="button" variant="secondary" onClick={onClose}>
-            Close
-          </Button>
-        </div>
-      </form>
+        </form>
 
-      {activeShare && (
-        <div className={styles.item}>
-          <span>
-            {activeShare.shareType === 'EMAIL_INVITE'
-              ? `Active: ${activeShare.invitedEmail} (${activeShare.permission}, no expiry)`
-              : `Active Link: /shared/${activeShare.shareToken} (${activeShare.permission}, expires ${activeShare.expiresAt?.slice(0, 10)})`}
-          </span>
-          <span className={styles.row}>
-            {activeShare.shareType === 'ACCESS_LINK' && (
-              <>
-                <Button variant="tertiary" onClick={() => void handleRegenerate(activeShare.shareId)}>
-                  Regenerate
-                </Button>
-                <Button variant="tertiary" onClick={() => void handleExtend(activeShare.shareId)}>
-                  Extend +30d
-                </Button>
-              </>
-            )}
-            <Button variant="danger" onClick={() => void handleRevoke(activeShare.shareId)}>
-              Revoke
-            </Button>
-          </span>
-        </div>
-      )}
+        {shares.length === 0 ? (
+          <p className={styles.error} style={{ color: 'var(--color-text-muted)' }}>
+            No collaborators invited yet.
+          </p>
+        ) : (
+          <ul className={styles.list}>
+            {shares.map((share) => {
+              const canEditRole = share.status === 'PENDING' || share.status === 'ACCEPTED';
+              return (
+                <li key={share.shareId} className={styles.item}>
+                  <div>
+                    <strong>{share.invitedUser.name}</strong> ({share.invitedUser.email}) —{' '}
+                    <span>{STATUS_LABELS[share.status]}</span>
+                  </div>
+                  <div className={styles.row}>
+                    {canEditRole && (
+                      <select
+                        aria-label={`Role for ${share.invitedUser.email}`}
+                        className={styles.select}
+                        value={share.permission}
+                        onChange={(e) =>
+                          void handleRoleChange(
+                            share.shareId,
+                            e.target.value as TaskSharePermission,
+                          )
+                        }
+                      >
+                        <option value="VIEWER">Viewer</option>
+                        <option value="EDITOR">Editor</option>
+                      </select>
+                    )}
+                    <Button
+                      variant="tertiary"
+                      onClick={() => void handleRevoke(share.shareId)}
+                    >
+                      Revoke
+                    </Button>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
     </Modal>
   );
 }

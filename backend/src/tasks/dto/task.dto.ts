@@ -75,4 +75,9 @@ export class UpdateTaskDto {
   @IsOptional()
   @IsBoolean()
   isSubmitted?: boolean;
+
+  @ApiPropertyOptional({ description: 'Optimistic concurrency timestamp from last read' })
+  @IsOptional()
+  @IsDateString()
+  expectedUpdatedAt?: string;
 }

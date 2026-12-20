@@ -1,20 +1,18 @@
-import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { Subtask } from '@prisma/client';
+import { TaskAccessService } from '../common/auth/task-access.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateSubtaskDto, UpdateSubtaskDto } from './dto/subtask.dto';
 
 @Injectable()
 export class SubtasksService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly taskAccess: TaskAccessService,
+  ) {}
 
   async create(userId: number, taskId: number, dto: CreateSubtaskDto): Promise<Subtask> {
-    const task = await this.prisma.task.findUnique({ where: { taskId } });
-    if (!task) {
-      throw new NotFoundException('Task not found');
-    }
-    if (task.userId !== userId) {
-      throw new ForbiddenException('You do not have access to this task');
-    }
+    await this.taskAccess.assertAccess(userId, taskId, 'EDITOR');
 
     return this.prisma.subtask.create({
       data: {
@@ -27,14 +25,11 @@ export class SubtasksService {
   async update(userId: number, subtaskId: number, dto: UpdateSubtaskDto): Promise<Subtask> {
     const existing = await this.prisma.subtask.findUnique({
       where: { subtaskId },
-      include: { task: { select: { userId: true } } },
     });
     if (!existing) {
       throw new NotFoundException('Subtask not found');
     }
-    if (existing.task.userId !== userId) {
-      throw new ForbiddenException('You do not have access to this subtask');
-    }
+    await this.taskAccess.assertAccess(userId, existing.taskId, 'EDITOR');
 
     return this.prisma.subtask.update({
       where: { subtaskId },
@@ -48,14 +43,11 @@ export class SubtasksService {
   async remove(userId: number, subtaskId: number): Promise<void> {
     const existing = await this.prisma.subtask.findUnique({
       where: { subtaskId },
-      include: { task: { select: { userId: true } } },
     });
     if (!existing) {
       throw new NotFoundException('Subtask not found');
     }
-    if (existing.task.userId !== userId) {
-      throw new ForbiddenException('You do not have access to this subtask');
-    }
+    await this.taskAccess.assertAccess(userId, existing.taskId, 'EDITOR');
 
     await this.prisma.subtask.delete({ where: { subtaskId } });
   }

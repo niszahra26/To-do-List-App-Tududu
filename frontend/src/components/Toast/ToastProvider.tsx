@@ -1,26 +1,49 @@
-import { CheckCircle2 } from 'lucide-react';
+import { AlertCircle, CheckCircle2 } from 'lucide-react';
 import { useCallback, useState, type ReactNode } from 'react';
 import styles from './Toast.module.css';
 import { ToastContext } from './toastContext';
 
-export function ToastProvider({ children }: { children: ReactNode }) {
-  const [message, setMessage] = useState<string | null>(null);
+interface ToastState {
+  text: string;
+  kind: 'success' | 'error';
+}
 
-  const showSuccess = useCallback((text = 'Changes saved') => {
-    setMessage(text);
+export function ToastProvider({ children }: { children: ReactNode }) {
+  const [toast, setToast] = useState<ToastState | null>(null);
+
+  const showToast = useCallback((text: string, kind: 'success' | 'error') => {
+    setToast({ text, kind });
     window.setTimeout(() => {
-      setMessage((prev) => (prev === text ? null : prev));
-    }, 3000);
+      setToast((prev) => (prev?.text === text && prev?.kind === kind ? null : prev));
+    }, 3500);
   }, []);
 
+  const showSuccess = useCallback(
+    (text = 'Changes saved') => showToast(text, 'success'),
+    [showToast],
+  );
+
+  const showError = useCallback(
+    (text = 'Something went wrong') => showToast(text, 'error'),
+    [showToast],
+  );
+
   return (
-    <ToastContext.Provider value={{ showSuccess }}>
+    <ToastContext.Provider value={{ showSuccess, showError }}>
       {children}
-      {message && (
-        <div className={styles.container} role="status" aria-live="polite">
-          <div className={styles.toast}>
-            <CheckCircle2 size={18} aria-hidden="true" />
-            <span>{message}</span>
+      {toast && (
+        <div
+          className={styles.container}
+          role={toast.kind === 'error' ? 'alert' : 'status'}
+          aria-live={toast.kind === 'error' ? 'assertive' : 'polite'}
+        >
+          <div className={`${styles.toast} ${toast.kind === 'error' ? styles.toastError : ''}`}>
+            {toast.kind === 'error' ? (
+              <AlertCircle size={18} aria-hidden="true" />
+            ) : (
+              <CheckCircle2 size={18} aria-hidden="true" />
+            )}
+            <span>{toast.text}</span>
           </div>
         </div>
       )}

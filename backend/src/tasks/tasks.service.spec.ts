@@ -1,5 +1,6 @@
 import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
+import { TaskAccessService } from '../common/auth/task-access.service';
 import { LocalStorageService } from '../common/storage/local-storage.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { TasksService } from './tasks.service';
@@ -20,6 +21,9 @@ describe('TasksService', () => {
     attachment: {
       findMany: jest.Mock;
     };
+    taskShare: {
+      findUnique: jest.Mock;
+    };
   };
   let storage: { deleteFile: jest.Mock };
 
@@ -34,12 +38,14 @@ describe('TasksService', () => {
       },
       category: { findUnique: jest.fn() },
       attachment: { findMany: jest.fn().mockResolvedValue([]) },
+      taskShare: { findUnique: jest.fn().mockResolvedValue(null) },
     };
     storage = { deleteFile: jest.fn().mockResolvedValue(undefined) };
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         TasksService,
+        TaskAccessService,
         { provide: PrismaService, useValue: prisma },
         { provide: LocalStorageService, useValue: storage },
       ],

@@ -7,6 +7,7 @@ import {
 import { User } from '@prisma/client';
 import { SanitizedUser } from '../auth/auth.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { UpdateNotificationPreferencesDto } from './dto/update-notification-preferences.dto';
 import { UpdateProfileDto } from './dto/update-profile.dto';
 
 @Injectable()
@@ -41,6 +42,31 @@ export class UsersService {
     const updated = await this.prisma.user.update({
       where: { userId },
       data: { name, email },
+    });
+
+    return this.sanitize(updated);
+  }
+
+  async updateNotificationPreferences(
+    userId: number,
+    dto: UpdateNotificationPreferencesDto,
+  ): Promise<SanitizedUser> {
+    const existing = await this.prisma.user.findUnique({ where: { userId } });
+    if (!existing) {
+      throw new NotFoundException('User not found');
+    }
+
+    const updated = await this.prisma.user.update({
+      where: { userId },
+      data: {
+        emailRemindersEnabled: dto.emailRemindersEnabled,
+        ...(dto.emailRemindersEnabled && dto.reminderDaysBefore !== undefined
+          ? { reminderDaysBefore: dto.reminderDaysBefore }
+          : {}),
+        ...(dto.emailRemindersEnabled && dto.reminderTime !== undefined
+          ? { reminderTime: dto.reminderTime }
+          : {}),
+      },
     });
 
     return this.sanitize(updated);

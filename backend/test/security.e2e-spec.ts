@@ -28,6 +28,9 @@ describe('Security & Validation (e2e)', () => {
     workingPlan: {
       findMany: jest.fn().mockResolvedValue([]),
     },
+    taskShare: {
+      findUnique: jest.fn().mockResolvedValue(null),
+    },
   };
 
   beforeAll(async () => {
