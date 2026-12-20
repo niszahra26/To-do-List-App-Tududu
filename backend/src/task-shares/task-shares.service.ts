@@ -46,6 +46,13 @@ export class TaskSharesService {
       where: { taskId, invitedEmail },
     });
 
+    if (dto.exclusive) {
+      await this.prisma.taskShare.updateMany?.({
+        where: { taskId, revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+    }
+
     const invitedUser = await this.prisma.user.findUnique({
       where: { email: invitedEmail },
       select: { userId: true },
@@ -83,6 +90,13 @@ export class TaskSharesService {
     dto: CreateAccessLinkDto,
   ): Promise<TaskShare> {
     await this.assertTaskOwner(ownerId, taskId);
+
+    if (dto.exclusive) {
+      await this.prisma.taskShare.updateMany?.({
+        where: { taskId, revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+    }
 
     return this.prisma.taskShare.create({
       data: {

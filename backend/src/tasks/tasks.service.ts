@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ForbiddenException,
   Injectable,
   NotFoundException,
@@ -27,6 +28,8 @@ export class TasksService {
 
     if (query.category === 'uncategorized') {
       where.categoryId = null;
+    } else if (query.category === 'done') {
+      where.isCompleted = true;
     } else if (query.category && /^\d+$/.test(query.category)) {
       where.categoryId = Number(query.category);
     }
@@ -42,6 +45,7 @@ export class TasksService {
         category: true,
         subtasks: { orderBy: { createdAt: 'asc' } },
         attachments: { orderBy: { uploadedAt: 'asc' } },
+        workingPlans: { orderBy: { plannedDate: 'asc' } },
       },
       orderBy: [{ isCompleted: 'asc' }, { deadline: 'asc' }, { createdAt: 'desc' }],
     });
@@ -71,6 +75,12 @@ export class TasksService {
       await this.assertCategoryOwnership(userId, dto.categoryId);
     }
 
+    const hasDeadline = Boolean(dto.deadline);
+    const hasDeadlineTime = Boolean(dto.deadlineTime);
+    if (hasDeadline !== hasDeadlineTime) {
+      throw new BadRequestException('Both deadline date and deadline time must be provided together');
+    }
+
     return this.prisma.task.create({
       data: {
         userId,
@@ -78,11 +88,13 @@ export class TasksService {
         title: dto.title.trim(),
         description: dto.description?.trim() || null,
         deadline: dto.deadline ? parseDateOnly(dto.deadline) : null,
+        deadlineTime: dto.deadline ? (dto.deadlineTime ?? null) : null,
       },
       include: {
         category: true,
         subtasks: true,
         attachments: true,
+        workingPlans: true,
       },
     });
   }
@@ -111,7 +123,23 @@ export class TasksService {
       await this.assertCategoryOwnership(userId, dto.categoryId);
     }
 
-    const data = buildTaskUpdateData(existing, dto);
+    const nextDeadline =
+      dto.deadline !== undefined ? dto.deadline : existing.deadline ? existing.deadline.toISOString().slice(0, 10) : null;
+    const nextDeadlineTime =
+      dto.deadline === null
+        ? null
+        : dto.deadlineTime !== undefined
+          ? dto.deadlineTime
+          : existing.deadlineTime;
+
+    if (Boolean(nextDeadline) !== Boolean(nextDeadlineTime)) {
+      throw new BadRequestException('Both deadline date and deadline time must be provided together');
+    }
+
+    const data = buildTaskUpdateData(existing, {
+      ...dto,
+      ...(dto.deadline === null ? { deadlineTime: null } : {}),
+    });
 
     return this.prisma.task.update({
       where: { taskId },
@@ -120,6 +148,7 @@ export class TasksService {
         category: true,
         subtasks: { orderBy: { createdAt: 'asc' } },
         attachments: { orderBy: { uploadedAt: 'asc' } },
+        workingPlans: { orderBy: { plannedDate: 'asc' } },
       },
     });
   }

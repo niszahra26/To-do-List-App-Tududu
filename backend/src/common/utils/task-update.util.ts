@@ -6,6 +6,7 @@ export interface TaskMutableFields {
   title?: string;
   description?: string | null;
   deadline?: string | null;
+  deadlineTime?: string | null;
   categoryId?: number | null;
   isCompleted?: boolean;
   isSubmitted?: boolean;
@@ -32,6 +33,9 @@ export function buildTaskUpdateData(
   if (dto.description !== undefined) data.description = dto.description?.trim() || null;
   if (dto.deadline !== undefined) {
     data.deadline = dto.deadline ? parseDateOnly(dto.deadline) : null;
+  }
+  if (dto.deadlineTime !== undefined) {
+    data.deadlineTime = dto.deadlineTime || null;
   }
   if (dto.categoryId !== undefined) data.categoryId = dto.categoryId;
 

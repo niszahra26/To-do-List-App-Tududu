@@ -14,6 +14,7 @@ export const workingPlanService = {
     taskId: number;
     subtaskId?: number | null;
     plannedDate: string;
+    endDate?: string;
   }): Promise<WorkingPlan> {
     return apiFetch<WorkingPlan>('/working-plans', {
       method: 'POST',

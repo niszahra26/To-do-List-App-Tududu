@@ -78,7 +78,9 @@ export function SharedTaskPage() {
 
             {permission === 'EDITOR' ? (
               <form className={styles.form} onSubmit={handleSave}>
-                <label htmlFor="shared-task-title">Task title</label>
+                <label className={styles.label} htmlFor="shared-task-title">
+                  Task title
+                </label>
                 <input
                   id="shared-task-title"
                   className={styles.input}

@@ -7,18 +7,23 @@ import {
   Param,
   ParseIntPipe,
   Post,
+  Query,
   Res,
   UploadedFiles,
   UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
 import { FilesInterceptor } from '@nestjs/platform-express';
-import { ApiBearerAuth, ApiConsumes, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiConsumes, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { Attachment } from '@prisma/client';
 import { Response } from 'express';
 import { AuthenticatedUser, CurrentUser } from '../auth/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
-import { AttachmentsService } from './attachments.service';
+import {
+  AttachmentsService,
+  MAX_ATTACHMENTS_PER_TASK,
+  MAX_ATTACHMENT_SIZE_BYTES,
+} from './attachments.service';
 
 @ApiTags('attachments')
 @ApiBearerAuth()
@@ -29,11 +34,11 @@ export class AttachmentsController {
 
   @Post('tasks/:taskId/attachments')
   @ApiConsumes('multipart/form-data')
-  @ApiOperation({ summary: 'Upload one or more attachments to a task' })
+  @ApiOperation({ summary: 'Upload up to 3 attachments (max 10 MB each) to a task' })
   @UseInterceptors(
-    FilesInterceptor('files', 10, {
+    FilesInterceptor('files', MAX_ATTACHMENTS_PER_TASK, {
       limits: {
-        fileSize: Number(process.env.MAX_FILE_SIZE_BYTES ?? 5 * 1024 * 1024),
+        fileSize: Number(process.env.MAX_FILE_SIZE_BYTES ?? MAX_ATTACHMENT_SIZE_BYTES),
       },
     }),
   )
@@ -45,6 +50,25 @@ export class AttachmentsController {
     return this.attachmentsService.uploadMany(user.userId, taskId, files);
   }
 
+  @Get('attachments/:id/content')
+  @ApiOperation({ summary: 'Preview (inline) or download an authorized attachment' })
+  @ApiQuery({ name: 'disposition', required: false, enum: ['inline', 'attachment'] })
+  async serveContent(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseIntPipe) id: number,
+    @Query('disposition') disposition: string | undefined,
+    @Res() res: Response,
+  ): Promise<void> {
+    const mode = disposition === 'inline' ? 'inline' : 'attachment';
+    const info = await this.attachmentsService.getFileAccessInfo(user.userId, id, mode);
+    res.setHeader('Content-Type', info.mimeType);
+    res.setHeader(
+      'Content-Disposition',
+      `${info.disposition}; filename="${encodeURIComponent(info.fileName)}"`,
+    );
+    res.sendFile(info.absolutePath);
+  }
+
   @Get('attachments/:id/download')
   @ApiOperation({ summary: 'Download an attachment file' })
   async download(
@@ -52,7 +76,8 @@ export class AttachmentsController {
     @Param('id', ParseIntPipe) id: number,
     @Res() res: Response,
   ): Promise<void> {
-    const info = await this.attachmentsService.getDownloadInfo(user.userId, id);
+    const info = await this.attachmentsService.getFileAccessInfo(user.userId, id, 'attachment');
+    res.setHeader('Content-Type', info.mimeType);
     res.download(info.absolutePath, info.fileName);
   }
 

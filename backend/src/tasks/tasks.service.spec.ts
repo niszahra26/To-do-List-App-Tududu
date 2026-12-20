@@ -90,7 +90,13 @@ describe('TasksService', () => {
       ).rejects.toThrow(ForbiddenException);
     });
 
-    it('creates a task with parsed deadline and owned category', async () => {
+    it('throws BadRequestException when deadline is provided without deadlineTime', async () => {
+      await expect(
+        service.create(1, { title: 'Task A', deadline: '2026-12-25' }),
+      ).rejects.toThrow(BadRequestException);
+    });
+
+    it('creates a task with parsed deadline, deadlineTime, and owned category', async () => {
       prisma.category.findUnique.mockResolvedValue({ categoryId: 10, userId: 1 });
       prisma.task.create.mockResolvedValue({ taskId: 1, userId: 1, title: 'Task A' });
 
@@ -98,6 +104,7 @@ describe('TasksService', () => {
         title: '  Task A ',
         categoryId: 10,
         deadline: '2026-12-25',
+        deadlineTime: '23:59',
       });
 
       expect(prisma.task.create).toHaveBeenCalledWith(
@@ -107,6 +114,7 @@ describe('TasksService', () => {
             categoryId: 10,
             title: 'Task A',
             deadline: new Date('2026-12-25T00:00:00.000Z'),
+            deadlineTime: '23:59',
           }),
         }),
       );

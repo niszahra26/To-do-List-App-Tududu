@@ -24,7 +24,7 @@
 
 .primary {
   background-color: var(--color-primary);
-  color: #ffffff;
+  color: var(--color-on-primary);
 }
 
 .primary:hover:not(:disabled) {
@@ -52,7 +52,7 @@
 
 .danger {
   background-color: var(--color-danger);
-  color: #ffffff;
+  color: var(--color-on-primary);
 }
 
 .danger:hover:not(:disabled) {

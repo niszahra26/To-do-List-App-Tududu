@@ -1,17 +1,30 @@
 :root {
-  /* Color roles (UI_GUIDELINES.md §5.1) */
-  --color-primary: #2563eb;
-  --color-primary-hover: #1d4ed8;
-  --color-background: #f8fafc;
+  /* Approved Tududu Color Palette */
+  --color-main: #132442;
+  --color-secondary: #3551a4;
+  --color-third: #d6e264;
+  --color-accent: #8ad6d6;
+  --color-accent-secondary: #80a1f8;
+
+  /* Semantic Color Roles (UI_GUIDELINES.md §5.1) */
+  --color-primary: #3551a4;
+  --color-primary-hover: #132442;
+  --color-background: #ffffff;
   --color-surface: #ffffff;
-  --color-surface-secondary: #f1f5f9;
-  --color-text: #0f172a;
-  --color-text-muted: #64748b;
-  --color-border: #e2e8f0;
-  --color-success: #16a34a;
-  --color-warning: #d97706;
+  --color-surface-secondary: #f4f6fa;
+  --color-text: #132442;
+  --color-text-muted: #52607a;
+  --color-border: #dce3ef;
+  --color-on-primary: #ffffff;
+
+  --color-success: #15803d;
+  --color-success-bg: #f0fdf4;
+  --color-success-border: #bbf7d0;
+  --color-warning: #b45309;
   --color-danger: #dc2626;
-  --color-info: #0284c7;
+  --color-danger-bg: #fef2f2;
+  --color-danger-border: #fecaca;
+  --color-info: #3551a4;
 
   /* Typography (UI_GUIDELINES.md §4.1 & §10) */
   --font-family-base: 'Lato', system-ui, -apple-system, sans-serif;
@@ -42,8 +55,8 @@
   --radius-pill: 9999px;
 
   /* Elevation */
-  --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
-  --shadow-md: 0 4px 12px rgba(15, 23, 42, 0.08);
+  --shadow-sm: 0 1px 2px rgba(19, 36, 66, 0.06);
+  --shadow-md: 0 4px 12px rgba(19, 36, 66, 0.1);
 
   /* Transitions */
   --transition-fast: 150ms ease;

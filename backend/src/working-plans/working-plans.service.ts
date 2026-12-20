@@ -63,25 +63,58 @@ export class WorkingPlansService {
       }
     }
 
-    const plannedDate = parseDateOnly(dto.plannedDate);
-    const duplicate = await this.prisma.workingPlan.findFirst({
-      where: { taskId: dto.taskId, subtaskId, plannedDate },
-    });
-    if (duplicate) {
-      throw new ConflictException('A working plan already exists for this date');
+    const startDate = parseDateOnly(dto.plannedDate);
+    if (!dto.endDate) {
+      const duplicate = await this.prisma.workingPlan.findFirst({
+        where: { taskId: dto.taskId, subtaskId, plannedDate: startDate },
+      });
+      if (duplicate) {
+        throw new ConflictException('A working plan already exists for this date');
+      }
+
+      return this.prisma.workingPlan.create({
+        data: {
+          taskId: dto.taskId,
+          subtaskId,
+          plannedDate: startDate,
+        },
+        include: {
+          task: { include: { category: true } },
+          subtask: true,
+        },
+      });
     }
 
-    return this.prisma.workingPlan.create({
-      data: {
-        taskId: dto.taskId,
-        subtaskId,
-        plannedDate,
-      },
-      include: {
-        task: { include: { category: true } },
-        subtask: true,
-      },
-    });
+    const endDate = parseDateOnly(dto.endDate);
+    if (endDate.getTime() < startDate.getTime()) {
+      throw new BadRequestException('End working day must be on or after start working day');
+    }
+
+    const dates: Date[] = [];
+    for (let t = startDate.getTime(); t <= endDate.getTime(); t += 24 * 60 * 60 * 1000) {
+      dates.push(new Date(t));
+    }
+
+    let lastCreated: WorkingPlan | null = null;
+    for (const date of dates) {
+      const exists = await this.prisma.workingPlan.findFirst({
+        where: { taskId: dto.taskId, subtaskId, plannedDate: date },
+      });
+      if (!exists) {
+        lastCreated = await this.prisma.workingPlan.create({
+          data: { taskId: dto.taskId, subtaskId, plannedDate: date },
+          include: {
+            task: { include: { category: true } },
+            subtask: true,
+          },
+        });
+      }
+    }
+
+    if (!lastCreated) {
+      throw new ConflictException('Working plans already exist for the selected date range');
+    }
+    return lastCreated;
   }
 
   async update(userId: number, planId: number, dto: UpdateWorkingPlanDto): Promise<WorkingPlan> {

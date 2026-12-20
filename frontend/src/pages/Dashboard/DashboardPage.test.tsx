@@ -7,6 +7,15 @@ const mockTasksList = vi.fn();
 const mockTasksCreate = vi.fn();
 const mockTasksUpdate = vi.fn();
 const mockPlansList = vi.fn();
+const mockPlansCreate = vi.fn();
+const mockCategoriesList = vi.fn();
+
+vi.mock('../../hooks/useAuth', () => ({
+  useAuth: () => ({
+    user: { userId: 1, name: 'Nisrina', email: 'student@its.ac.id' },
+    isLoading: false,
+  }),
+}));
 
 vi.mock('../../services/taskService', () => ({
   taskService: {
@@ -19,15 +28,23 @@ vi.mock('../../services/taskService', () => ({
 vi.mock('../../services/workingPlanService', () => ({
   workingPlanService: {
     list: (...args: unknown[]) => mockPlansList(...args),
+    create: (...args: unknown[]) => mockPlansCreate(...args),
+  },
+}));
+
+vi.mock('../../services/categoryService', () => ({
+  categoryService: {
+    list: (...args: unknown[]) => mockCategoriesList(...args),
   },
 }));
 
 describe('DashboardPage', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockCategoriesList.mockResolvedValue([]);
   });
 
-  it('renders empty states when no tasks or today plans exist', async () => {
+  it('renders greeting, date, and empty states when no tasks or today plans exist', async () => {
     mockTasksList.mockResolvedValue([]);
     mockPlansList.mockResolvedValue([]);
 
@@ -37,11 +54,13 @@ describe('DashboardPage', () => {
       </MemoryRouter>,
     );
 
-    expect(await screen.findByText(/nothing planned for today/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Nisrina!/i)).toBeInTheDocument();
+    expect(screen.getByText(/nothing planned for today/i)).toBeInTheDocument();
     expect(screen.getByText(/no upcoming deadlines/i)).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /go to my tasks/i })).not.toBeInTheDocument();
   });
 
-  it('displays today planned tasks, upcoming deadlines, and toggles completion', async () => {
+  it('displays today planned tasks, opens TaskDetailModal on click, and toggles completion', async () => {
     const user = userEvent.setup();
     const today = new Date().toISOString().slice(0, 10);
 
@@ -51,7 +70,7 @@ describe('DashboardPage', () => {
         userId: 1,
         categoryId: null,
         title: 'Submit PBKK Assignment',
-        description: null,
+        description: 'Details here',
         deadline: '2026-12-30T00:00:00.000Z',
         isCompleted: false,
         completedAt: null,
@@ -59,6 +78,9 @@ describe('DashboardPage', () => {
         submittedAt: null,
         createdAt: '',
         updatedAt: '',
+        subtasks: [],
+        attachments: [],
+        workingPlans: [],
       },
     ]);
 
@@ -84,6 +106,9 @@ describe('DashboardPage', () => {
       title: 'Submit PBKK Assignment',
       isCompleted: true,
       deadline: '2026-12-30T00:00:00.000Z',
+      subtasks: [],
+      attachments: [],
+      workingPlans: [],
     });
 
     render(
@@ -92,15 +117,19 @@ describe('DashboardPage', () => {
       </MemoryRouter>,
     );
 
-    const checkbox = await screen.findByLabelText(/mark submit pbkk assignment as completed/i);
-    await user.click(checkbox);
+    const checkboxes = await screen.findAllByLabelText(/mark submit pbkk assignment as completed/i);
+    await user.click(checkboxes[0]);
 
     await waitFor(() => {
       expect(mockTasksUpdate).toHaveBeenCalledWith(1, { isCompleted: true });
     });
+
+    const itemButtons = screen.getAllByRole('button', { name: 'Submit PBKK Assignment' });
+    await user.click(itemButtons[0]);
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
   });
 
-  it('allows quick task creation from Dashboard', async () => {
+  it('opens Add To-do List modal and auto-assigns today working plan on save', async () => {
     const user = userEvent.setup();
     mockTasksList.mockResolvedValue([]);
     mockPlansList.mockResolvedValue([]);
@@ -108,7 +137,7 @@ describe('DashboardPage', () => {
       taskId: 5,
       userId: 1,
       categoryId: null,
-      title: 'Quick Task',
+      title: 'Today Task',
       description: null,
       deadline: null,
       isCompleted: false,
@@ -118,6 +147,13 @@ describe('DashboardPage', () => {
       createdAt: '',
       updatedAt: '',
     });
+    mockPlansCreate.mockResolvedValue({
+      planId: 20,
+      taskId: 5,
+      subtaskId: null,
+      plannedDate: '2026-12-20T00:00:00.000Z',
+      createdAt: '',
+    });
 
     render(
       <MemoryRouter>
@@ -126,11 +162,17 @@ describe('DashboardPage', () => {
     );
     await screen.findByText(/nothing planned for today/i);
 
-    await user.type(screen.getByLabelText(/quick add task/i), 'Quick Task');
-    await user.click(screen.getByRole('button', { name: /add task/i }));
+    await user.click(screen.getByRole('button', { name: /add to-do list/i }));
+    await user.type(screen.getByLabelText(/task name/i), 'Today Task');
+    await user.click(screen.getByRole('button', { name: /^save$/i }));
 
     await waitFor(() => {
-      expect(mockTasksCreate).toHaveBeenCalledWith({ title: 'Quick Task' });
+      expect(mockTasksCreate).toHaveBeenCalledWith({
+        title: 'Today Task',
+        description: undefined,
+        deadline: undefined,
+      });
+      expect(mockPlansCreate).toHaveBeenCalled();
     });
   });
 });

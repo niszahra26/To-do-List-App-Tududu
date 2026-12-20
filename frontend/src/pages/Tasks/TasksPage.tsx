@@ -1,42 +1,48 @@
+import { CalendarDays, List, MoreVertical } from 'lucide-react';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { AddTaskModal } from '../../components/AddTaskModal/AddTaskModal';
 import { Button } from '../../components/Button/Button';
 import { CalendarGrid, type CalendarEntry } from '../../components/CalendarGrid/CalendarGrid';
-import { ShareTaskPanel } from '../../components/ShareTaskPanel/ShareTaskPanel';
+import { TaskDetailModal } from '../../components/TaskDetailModal/TaskDetailModal';
 import { categoryService } from '../../services/categoryService';
 import { taskService } from '../../services/taskService';
 import { taskShareService } from '../../services/taskShareService';
-import { Category, SharedWithMeItem, Task } from '../../types';
+import { workingPlanService } from '../../services/workingPlanService';
+import { Category, SharedWithMeItem, Task, WorkingPlan } from '../../types';
+import { getTaskStatusLabel, groupTasksByDeadline } from '../../utils/taskStatus';
 import styles from './TasksPage.module.css';
 
 export function TasksPage() {
   const [tasks, setTasks] = useState<Task[]>([]);
   const [sharedWithMe, setSharedWithMe] = useState<SharedWithMeItem[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
+  const [existingPlans, setExistingPlans] = useState<WorkingPlan[]>([]);
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [search, setSearch] = useState('');
   const [viewMode, setViewMode] = useState<'list' | 'calendar'>('list');
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const [newTitle, setNewTitle] = useState('');
-  const [newDeadline, setNewDeadline] = useState('');
-  const [newCategoryId, setNewCategoryId] = useState<string>('');
+  const [showAddTaskModal, setShowAddTaskModal] = useState(false);
+  const [showManageCategories, setShowManageCategories] = useState(false);
   const [newCategoryName, setNewCategoryName] = useState('');
-  const [expandedTaskId, setExpandedTaskId] = useState<number | null>(null);
-  const [subtaskDrafts, setSubtaskDrafts] = useState<Record<number, string>>({});
+  const [selectedTask, setSelectedTask] = useState<Task | null>(null);
+  const [openMenuTaskId, setOpenMenuTaskId] = useState<number | null>(null);
 
   const loadData = useCallback(async () => {
     setIsLoading(true);
     setError(null);
     try {
-      const [loadedTasks, loadedCategories, loadedShared] = await Promise.all([
+      const [loadedTasks, loadedCategories, loadedShared, loadedPlans] = await Promise.all([
         taskService.list({ category: selectedCategory, search }),
         categoryService.list(),
         taskShareService.listSharedWithMe().catch(() => [] as SharedWithMeItem[]),
+        workingPlanService.list().catch(() => [] as WorkingPlan[]),
       ]);
       setTasks(loadedTasks);
       setCategories(loadedCategories);
       setSharedWithMe(loadedShared);
+      setExistingPlans(loadedPlans);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load tasks');
     } finally {
@@ -47,25 +53,6 @@ export function TasksPage() {
   useEffect(() => {
     void loadData();
   }, [loadData]);
-
-  async function handleCreateTask(event: FormEvent) {
-    event.preventDefault();
-    if (!newTitle.trim()) return;
-    setError(null);
-    try {
-      const created = await taskService.create({
-        title: newTitle.trim(),
-        deadline: newDeadline || undefined,
-        categoryId: newCategoryId ? Number(newCategoryId) : null,
-      });
-      setTasks((prev) => [created, ...prev]);
-      setNewTitle('');
-      setNewDeadline('');
-      setNewCategoryId('');
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to create task');
-    }
-  }
 
   async function handleCreateCategory(event: FormEvent) {
     event.preventDefault();
@@ -93,133 +80,40 @@ export function TasksPage() {
     }
   }
 
-  async function handleToggleComplete(task: Task) {
+  async function handleDeleteTask(task: Task) {
+    setOpenMenuTaskId(null);
+    if (!window.confirm(`Delete "${task.title}"?`)) return;
     setError(null);
     try {
-      const updated = await taskService.update(task.taskId, { isCompleted: !task.isCompleted });
-      setTasks((prev) => prev.map((t) => (t.taskId === task.taskId ? updated : t)));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to update task');
-    }
-  }
-
-  async function handleToggleSubmit(task: Task) {
-    if (task.isSubmitted) {
-      const confirmed = window.confirm('Are you sure you want to mark this task as not submitted?');
-      if (!confirmed) return;
-    }
-    setError(null);
-    try {
-      const updated = await taskService.update(task.taskId, { isSubmitted: !task.isSubmitted });
-      setTasks((prev) => prev.map((t) => (t.taskId === task.taskId ? updated : t)));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to update submission status');
-    }
-  }
-
-  async function handleDeleteTask(taskId: number) {
-    setError(null);
-    try {
-      await taskService.remove(taskId);
-      setTasks((prev) => prev.filter((t) => t.taskId !== taskId));
+      await taskService.remove(task.taskId);
+      setTasks((prev) => prev.filter((t) => t.taskId !== task.taskId));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to delete task');
     }
   }
 
-  async function handleAddSubtask(taskId: number) {
-    const title = subtaskDrafts[taskId]?.trim();
-    if (!title) return;
-    try {
-      const created = await taskService.createSubtask(taskId, title);
-      setTasks((prev) =>
-        prev.map((t) =>
-          t.taskId === taskId ? { ...t, subtasks: [...(t.subtasks ?? []), created] } : t,
-        ),
-      );
-      setSubtaskDrafts((prev) => ({ ...prev, [taskId]: '' }));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to add subtask');
+  function handleTaskUpdated(updated: Task) {
+    setTasks((prev) => prev.map((t) => (t.taskId === updated.taskId ? updated : t)));
+    if (selectedTask?.taskId === updated.taskId) {
+      setSelectedTask(updated);
     }
   }
 
-  async function handleToggleSubtask(taskId: number, subtaskId: number, isCompleted: boolean) {
-    try {
-      const updated = await taskService.updateSubtask(subtaskId, { isCompleted: !isCompleted });
-      setTasks((prev) =>
-        prev.map((t) =>
-          t.taskId === taskId
-            ? {
-                ...t,
-                subtasks: (t.subtasks ?? []).map((s) =>
-                  s.subtaskId === subtaskId ? updated : s,
-                ),
-              }
-            : t,
-        ),
-      );
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to update subtask');
-    }
+  function handleTaskDeleted(taskId: number) {
+    setTasks((prev) => prev.filter((t) => t.taskId !== taskId));
+    setSelectedTask(null);
   }
 
-  async function handleDeleteSubtask(taskId: number, subtaskId: number) {
-    try {
-      await taskService.deleteSubtask(subtaskId);
-      setTasks((prev) =>
-        prev.map((t) =>
-          t.taskId === taskId
-            ? { ...t, subtasks: (t.subtasks ?? []).filter((s) => s.subtaskId !== subtaskId) }
-            : t,
-        ),
-      );
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to delete subtask');
-    }
-  }
-
-  async function handleUploadAttachments(taskId: number, fileList: FileList | null) {
-    if (!fileList || fileList.length === 0) return;
-    try {
-      const uploaded = await taskService.uploadAttachments(taskId, Array.from(fileList));
-      setTasks((prev) =>
-        prev.map((t) =>
-          t.taskId === taskId
-            ? { ...t, attachments: [...(t.attachments ?? []), ...uploaded] }
-            : t,
-        ),
-      );
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to upload attachment');
-    }
-  }
-
-  async function handleDeleteAttachment(taskId: number, attachmentId: number) {
-    try {
-      await taskService.deleteAttachment(attachmentId);
-      setTasks((prev) =>
-        prev.map((t) =>
-          t.taskId === taskId
-            ? {
-                ...t,
-                attachments: (t.attachments ?? []).filter(
-                  (a) => a.attachmentId !== attachmentId,
-                ),
-              }
-            : t,
-        ),
-      );
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to delete attachment');
-    }
-  }
-
+  const deadlineGroups = groupTasksByDeadline(tasks);
   const deadlineCalendarEntries: CalendarEntry[] = tasks
     .filter((t) => t.deadline)
     .map((t) => ({
       id: `deadline-${t.taskId}`,
       date: t.deadline!.slice(0, 10),
       label: `Due: ${t.title}`,
+      taskName: t.title,
+      deadlineDate: t.deadline,
+      deadlineTime: t.deadlineTime,
       isCompleted: t.isCompleted,
       kind: 'deadline',
     }));
@@ -229,21 +123,31 @@ export function TasksPage() {
       <div className={styles.header}>
         <div>
           <h1 className={styles.title}>My Tasks</h1>
-          <p className={styles.subtitle}>Central task inventory, deadlines, subtasks, and files.</p>
+          <p className={styles.subtitle}>Central task inventory, deadlines, and task details.</p>
         </div>
-        <div className={styles.actions}>
-          <Button
-            variant={viewMode === 'list' ? 'primary' : 'secondary'}
-            onClick={() => setViewMode('list')}
-          >
-            List View
-          </Button>
-          <Button
-            variant={viewMode === 'calendar' ? 'primary' : 'secondary'}
-            onClick={() => setViewMode('calendar')}
-          >
-            Calendar View
-          </Button>
+
+        <div className={styles.headerControls}>
+          <div className={styles.viewToggle} role="group" aria-label="View mode">
+            <button
+              type="button"
+              aria-label="List View"
+              aria-pressed={viewMode === 'list'}
+              className={`${styles.iconToggleBtn} ${viewMode === 'list' ? styles.iconToggleBtnActive : ''}`}
+              onClick={() => setViewMode('list')}
+            >
+              <List size={18} />
+            </button>
+            <button
+              type="button"
+              aria-label="Calendar View"
+              aria-pressed={viewMode === 'calendar'}
+              className={`${styles.iconToggleBtn} ${viewMode === 'calendar' ? styles.iconToggleBtnActive : ''}`}
+              onClick={() => setViewMode('calendar')}
+            >
+              <CalendarDays size={18} />
+            </button>
+          </div>
+          <Button onClick={() => setShowAddTaskModal(true)}>Add Task</Button>
         </div>
       </div>
 
@@ -253,59 +157,12 @@ export function TasksPage() {
         </div>
       )}
 
-      <form className={styles.card} onSubmit={handleCreateTask}>
-        <div className={styles.formRow}>
-          <div className={styles.field}>
-            <label className={styles.label} htmlFor="new-task-title">
-              Task title
-            </label>
-            <input
-              id="new-task-title"
-              className={styles.input}
-              value={newTitle}
-              onChange={(e) => setNewTitle(e.target.value)}
-              placeholder="e.g., Submit PBKK report"
-            />
-          </div>
-          <div className={styles.field}>
-            <label className={styles.label} htmlFor="new-task-category">
-              Category (optional)
-            </label>
-            <select
-              id="new-task-category"
-              className={styles.select}
-              value={newCategoryId}
-              onChange={(e) => setNewCategoryId(e.target.value)}
-            >
-              <option value="">Uncategorized</option>
-              {categories.map((cat) => (
-                <option key={cat.categoryId} value={cat.categoryId}>
-                  {cat.categoryName}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className={styles.field}>
-            <label className={styles.label} htmlFor="new-task-deadline">
-              Deadline (optional)
-            </label>
-            <input
-              id="new-task-deadline"
-              type="date"
-              className={styles.input}
-              value={newDeadline}
-              onChange={(e) => setNewDeadline(e.target.value)}
-            />
-          </div>
-          <Button type="submit">Add Task</Button>
-        </div>
-      </form>
-
       <section className={styles.card} aria-label="Filters and categories">
-        <div className={styles.formRow}>
+        <div className={styles.controlsBar}>
           <div className={styles.filters}>
             <button
               type="button"
+              aria-pressed={selectedCategory === 'all'}
               className={`${styles.filterBtn} ${selectedCategory === 'all' ? styles.filterBtnActive : ''}`}
               onClick={() => setSelectedCategory('all')}
             >
@@ -313,53 +170,81 @@ export function TasksPage() {
             </button>
             <button
               type="button"
+              aria-pressed={selectedCategory === 'uncategorized'}
               className={`${styles.filterBtn} ${selectedCategory === 'uncategorized' ? styles.filterBtnActive : ''}`}
               onClick={() => setSelectedCategory('uncategorized')}
             >
               Uncategorized
             </button>
+            <button
+              type="button"
+              aria-pressed={selectedCategory === 'done'}
+              className={`${styles.filterBtn} ${selectedCategory === 'done' ? styles.filterBtnActive : ''}`}
+              onClick={() => setSelectedCategory('done')}
+            >
+              Done
+            </button>
             {categories.map((cat) => (
-              <span key={cat.categoryId} className={styles.actions}>
-                <button
-                  type="button"
-                  className={`${styles.filterBtn} ${selectedCategory === String(cat.categoryId) ? styles.filterBtnActive : ''}`}
-                  onClick={() => setSelectedCategory(String(cat.categoryId))}
-                >
-                  {cat.categoryName}
-                </button>
-                <button
-                  type="button"
-                  aria-label={`Delete category ${cat.categoryName}`}
-                  className={styles.filterBtn}
-                  onClick={() => void handleDeleteCategory(cat.categoryId)}
-                >
-                  ×
-                </button>
-              </span>
+              <button
+                key={cat.categoryId}
+                type="button"
+                aria-pressed={selectedCategory === String(cat.categoryId)}
+                className={`${styles.filterBtn} ${selectedCategory === String(cat.categoryId) ? styles.filterBtnActive : ''}`}
+                onClick={() => setSelectedCategory(String(cat.categoryId))}
+              >
+                {cat.categoryName}
+              </button>
             ))}
           </div>
 
-          <input
-            aria-label="Search tasks"
-            className={styles.input}
-            placeholder="Search tasks..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
+          <div className={styles.rightControls}>
+            <Button
+              variant="tertiary"
+              aria-expanded={showManageCategories}
+              onClick={() => setShowManageCategories((prev) => !prev)}
+            >
+              {showManageCategories ? 'Done' : 'Add Category'}
+            </Button>
+            <input
+              aria-label="Search tasks"
+              className={styles.input}
+              placeholder="Search tasks..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+          </div>
         </div>
 
-        <form className={styles.formRow} onSubmit={handleCreateCategory} style={{ marginTop: '0.75rem' }}>
-          <input
-            aria-label="New category name"
-            className={styles.input}
-            placeholder="New category..."
-            value={newCategoryName}
-            onChange={(e) => setNewCategoryName(e.target.value)}
-          />
-          <Button type="submit" variant="secondary">
-            Add Category
-          </Button>
-        </form>
+        {showManageCategories && (
+          <div className={styles.manageCategoriesPanel}>
+            <form className={styles.formRow} onSubmit={handleCreateCategory}>
+              <input
+                aria-label="New category name"
+                className={styles.input}
+                placeholder="New category..."
+                value={newCategoryName}
+                onChange={(e) => setNewCategoryName(e.target.value)}
+              />
+              <Button type="submit" variant="secondary">
+                Save Category
+              </Button>
+            </form>
+            {categories.length > 0 && (
+              <div className={styles.filters}>
+                {categories.map((cat) => (
+                  <Button
+                    key={cat.categoryId}
+                    variant="secondary"
+                    aria-label={`Delete category ${cat.categoryName}`}
+                    onClick={() => void handleDeleteCategory(cat.categoryId)}
+                  >
+                    Delete {cat.categoryName}
+                  </Button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
       </section>
 
       {isLoading ? (
@@ -387,184 +272,182 @@ export function TasksPage() {
               </Button>
             </>
           ) : (
-            <p>No tasks yet. Add your first task above.</p>
+            <p>No tasks yet. Click Add Task to create your first task.</p>
           )}
         </div>
       ) : (
-        <ul className={styles.list}>
-          {tasks.map((task) => {
-            const subtasks = task.subtasks ?? [];
-            const completedSubtasks = subtasks.filter((s) => s.isCompleted).length;
-            const isExpanded = expandedTaskId === task.taskId;
+        deadlineGroups.map((group) => (
+          <section key={group.label} className={styles.groupSection}>
+            <h2 className={styles.sectionTitle}>{group.label}</h2>
+            <ul className={styles.list}>
+              {group.tasks.map((task) => {
+                const subtasks = task.subtasks ?? [];
+                const completedSubtasks = subtasks.filter((s) => s.isCompleted).length;
+                const progressPct =
+                  subtasks.length > 0 ? Math.round((completedSubtasks / subtasks.length) * 100) : 0;
+                const statusLabel = getTaskStatusLabel(task);
+                const isMenuOpen = openMenuTaskId === task.taskId;
 
-            return (
-              <li key={task.taskId} className={styles.taskCard}>
-                <div className={styles.taskTop}>
-                  <div className={styles.taskMain}>
-                    <input
-                      type="checkbox"
-                      aria-label={`Mark ${task.title} as completed`}
-                      checked={task.isCompleted}
-                      onChange={() => void handleToggleComplete(task)}
-                    />
-                    <div>
-                      <strong className={task.isCompleted ? styles.taskTitleCompleted : undefined}>
-                        {task.title}
-                      </strong>
-                      <div className={styles.meta}>
-                        <span className={styles.badge}>
-                          {task.category?.categoryName ?? 'Uncategorized'}
+                return (
+                  <li key={task.taskId} className={styles.taskCard}>
+                    <button
+                      type="button"
+                      className={styles.cardBodyBtn}
+                      onClick={() => setSelectedTask(task)}
+                    >
+                      <div className={styles.cardLeft}>
+                        <span className={styles.taskTitle}>{task.title}</span>
+
+                        <div className={styles.progressRow}>
+                          <div className={styles.progressBar} aria-hidden="true">
+                            <div
+                              className={styles.progressFill}
+                              style={{ width: `${progressPct}%` }}
+                            />
+                          </div>
+                          <span>{progressPct}% Completed</span>
+                        </div>
+
+                        <span className={styles.subtaskCount}>
+                          {completedSubtasks}/{subtasks.length} Subtasks Completed
                         </span>
-                        {task.deadline && <span>Due: {task.deadline.slice(0, 10)}</span>}
-                        {subtasks.length > 0 && (
-                          <span>
-                            {completedSubtasks}/{subtasks.length} subtasks
-                          </span>
-                        )}
                       </div>
-                    </div>
-                  </div>
 
-                  <div className={styles.actions}>
-                    <Button
-                      variant={task.isSubmitted ? 'primary' : 'secondary'}
-                      disabled={!task.isCompleted && !task.isSubmitted}
-                      onClick={() => void handleToggleSubmit(task)}
-                    >
-                      {task.isSubmitted ? 'Submitted' : 'Mark Submitted'}
-                    </Button>
-                    <Button
-                      variant="tertiary"
-                      onClick={() => setExpandedTaskId(isExpanded ? null : task.taskId)}
-                    >
-                      {isExpanded ? 'Hide Details' : 'Details'}
-                    </Button>
-                    <Button variant="danger" onClick={() => void handleDeleteTask(task.taskId)}>
-                      Delete
-                    </Button>
-                  </div>
-                </div>
-
-                {isExpanded && (
-                  <div className={styles.details}>
-                    <div>
-                      <strong>Subtasks</strong>
-                      <ul className={styles.subtaskList}>
-                        {subtasks.map((sub) => (
-                          <li key={sub.subtaskId} className={styles.subtaskItem}>
-                            <label>
-                              <input
-                                type="checkbox"
-                                checked={sub.isCompleted}
-                                onChange={() =>
-                                  void handleToggleSubtask(task.taskId, sub.subtaskId, sub.isCompleted)
-                                }
-                              />{' '}
-                              {sub.title}
-                            </label>
-                            <Button
-                              variant="tertiary"
-                              onClick={() => void handleDeleteSubtask(task.taskId, sub.subtaskId)}
-                            >
-                              Remove
-                            </Button>
-                          </li>
-                        ))}
-                      </ul>
-                      <div className={styles.formRow} style={{ marginTop: '0.5rem' }}>
-                        <input
-                          aria-label={`New subtask for ${task.title}`}
-                          className={styles.input}
-                          placeholder="Add subtask..."
-                          value={subtaskDrafts[task.taskId] ?? ''}
-                          onChange={(e) =>
-                            setSubtaskDrafts((prev) => ({ ...prev, [task.taskId]: e.target.value }))
-                          }
-                        />
-                        <Button
-                          variant="secondary"
-                          onClick={() => void handleAddSubtask(task.taskId)}
+                      <div className={styles.cardRight}>
+                        <span className={styles.dueText}>
+                          {task.deadline
+                            ? `Due : ${task.deadline.slice(0, 10)}${task.deadlineTime ? ` ${task.deadlineTime}` : ''}`
+                            : 'No Deadline'}
+                        </span>
+                        <span
+                          className={[
+                            styles.badge,
+                            statusLabel === 'Submitted'
+                              ? styles.statusSubmitted
+                              : statusLabel === 'Completed - Not Submitted'
+                                ? styles.statusCompleted
+                                : '',
+                          ]
+                            .filter(Boolean)
+                            .join(' ')}
                         >
-                          Add Subtask
-                        </Button>
+                          Status : {statusLabel}
+                        </span>
                       </div>
-                    </div>
+                    </button>
 
-                    <div>
-                      <strong>Attachments</strong>
-                      <ul className={styles.subtaskList}>
-                        {(task.attachments ?? []).map((att) => (
-                          <li key={att.attachmentId} className={styles.subtaskItem}>
-                            <span>{att.fileName}</span>
-                            <Button
-                              variant="tertiary"
-                              onClick={() => void handleDeleteAttachment(task.taskId, att.attachmentId)}
-                            >
-                              Remove
-                            </Button>
-                          </li>
-                        ))}
-                      </ul>
-                      <input
-                        type="file"
-                        multiple
-                        aria-label={`Upload attachments for ${task.title}`}
-                        onChange={(e) => void handleUploadAttachments(task.taskId, e.target.files)}
-                      />
-                    </div>
+                    <div className={styles.menuWrap}>
+                      <button
+                        type="button"
+                        className={styles.menuBtn}
+                        aria-label={`More actions for ${task.title}`}
+                        aria-expanded={isMenuOpen}
+                        onClick={() => setOpenMenuTaskId(isMenuOpen ? null : task.taskId)}
+                      >
+                        <MoreVertical size={18} />
+                      </button>
 
-                    <ShareTaskPanel taskId={task.taskId} />
-                  </div>
-                )}
-              </li>
-            );
-          })}
-        </ul>
+                      {isMenuOpen && (
+                        <div className={styles.menuPopover} role="menu">
+                          <button
+                            type="button"
+                            role="menuitem"
+                            className={styles.menuItem}
+                            onClick={() => {
+                              setOpenMenuTaskId(null);
+                              setSelectedTask(task);
+                            }}
+                          >
+                            Edit Task
+                          </button>
+                          <button
+                            type="button"
+                            role="menuitem"
+                            className={`${styles.menuItem} ${styles.menuItemDanger}`}
+                            onClick={() => void handleDeleteTask(task)}
+                          >
+                            Delete Task
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        ))
       )}
 
       {sharedWithMe.length > 0 && (
         <section className={styles.card} aria-label="Shared with me">
-          <h2>Shared With Me</h2>
+          <h2 className={styles.sectionTitle}>Shared With Me</h2>
           <ul className={styles.list}>
             {sharedWithMe.map((item) => (
               <li key={item.shareId} className={styles.taskCard}>
-                <div className={styles.taskTop}>
-                  <div>
-                    <strong>{item.task.title}</strong>
-                    <div className={styles.meta}>
-                      <span className={styles.badge}>{item.permission}</span>
-                      {item.task.deadline && <span>Due: {item.task.deadline.slice(0, 10)}</span>}
-                    </div>
+                <div>
+                  <strong className={styles.taskTitle}>{item.task.title}</strong>
+                  <div className={styles.meta}>
+                    <span className={styles.badge}>{item.permission}</span>
+                    <span className={styles.badge}>{getTaskStatusLabel(item.task)}</span>
+                    {item.task.deadline && (
+                      <span>
+                        Due: {item.task.deadline.slice(0, 10)}
+                        {item.task.deadlineTime ? ` ${item.task.deadlineTime}` : ''}
+                      </span>
+                    )}
                   </div>
-                  {item.permission === 'EDITOR' && (
-                    <Button
-                      variant="secondary"
-                      onClick={async () => {
-                        setError(null);
-                        try {
-                          const updated = await taskService.update(item.task.taskId, {
-                            isCompleted: !item.task.isCompleted,
-                          });
-                          setSharedWithMe((prev) =>
-                            prev.map((s) =>
-                              s.shareId === item.shareId ? { ...s, task: updated } : s,
-                            ),
-                          );
-                        } catch (err) {
-                          setError(
-                            err instanceof Error ? err.message : 'Failed to update shared task',
-                          );
-                        }
-                      }}
-                    >
-                      {item.task.isCompleted ? 'Reopen' : 'Mark Completed'}
-                    </Button>
-                  )}
                 </div>
+                {item.permission === 'EDITOR' && (
+                  <Button
+                    variant="secondary"
+                    onClick={async () => {
+                      setError(null);
+                      try {
+                        const updated = await taskService.update(item.task.taskId, {
+                          isCompleted: !item.task.isCompleted,
+                        });
+                        setSharedWithMe((prev) =>
+                          prev.map((s) =>
+                            s.shareId === item.shareId ? { ...s, task: updated } : s,
+                          ),
+                        );
+                      } catch (err) {
+                        setError(
+                          err instanceof Error ? err.message : 'Failed to update shared task',
+                        );
+                      }
+                    }}
+                  >
+                    {item.task.isCompleted ? 'Reopen' : 'Mark Completed'}
+                  </Button>
+                )}
               </li>
             ))}
           </ul>
         </section>
+      )}
+
+      {showAddTaskModal && (
+        <AddTaskModal
+          categories={categories}
+          existingPlans={existingPlans}
+          onClose={() => setShowAddTaskModal(false)}
+          onTaskCreated={(createdTask, createdPlans) => {
+            setTasks((prev) => [createdTask, ...prev]);
+            setExistingPlans((prev) => [...prev, ...createdPlans]);
+          }}
+        />
+      )}
+
+      {selectedTask && (
+        <TaskDetailModal
+          task={selectedTask}
+          categories={categories}
+          onClose={() => setSelectedTask(null)}
+          onTaskUpdated={handleTaskUpdated}
+          onTaskDeleted={handleTaskDeleted}
+        />
       )}
     </div>
   );

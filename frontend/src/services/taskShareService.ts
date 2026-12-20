@@ -11,17 +11,22 @@ export const taskShareService = {
     taskId: number,
     email: string,
     permission: TaskSharePermission,
+    exclusive = false,
   ): Promise<TaskShare> {
     return apiFetch<TaskShare>(`/tasks/${taskId}/shares/email`, {
       method: 'POST',
-      body: JSON.stringify({ email, permission }),
+      body: JSON.stringify({ email, permission, exclusive }),
     });
   },
 
-  createAccessLink(taskId: number, permission: TaskSharePermission): Promise<TaskShare> {
+  createAccessLink(
+    taskId: number,
+    permission: TaskSharePermission,
+    exclusive = false,
+  ): Promise<TaskShare> {
     return apiFetch<TaskShare>(`/tasks/${taskId}/shares/link`, {
       method: 'POST',
-      body: JSON.stringify({ permission }),
+      body: JSON.stringify({ permission, exclusive }),
     });
   },
 

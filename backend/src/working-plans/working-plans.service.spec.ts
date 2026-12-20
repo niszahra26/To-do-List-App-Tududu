@@ -119,6 +119,20 @@ describe('WorkingPlansService', () => {
         }),
       );
     });
+
+    it('creates one working plan per day when endDate range is provided', async () => {
+      prisma.task.findUnique.mockResolvedValue({ taskId: 1, userId: 5 });
+      prisma.workingPlan.findFirst.mockResolvedValue(null);
+      prisma.workingPlan.create.mockResolvedValue({ planId: 2, taskId: 1 });
+
+      await service.create(5, {
+        taskId: 1,
+        plannedDate: '2026-12-22',
+        endDate: '2026-12-24',
+      });
+
+      expect(prisma.workingPlan.create).toHaveBeenCalledTimes(3);
+    });
   });
 
   describe('update', () => {

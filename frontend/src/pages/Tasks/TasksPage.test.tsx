@@ -9,8 +9,9 @@ const mockTaskList = vi.fn();
 const mockTaskCreate = vi.fn();
 const mockTaskUpdate = vi.fn();
 const mockTaskRemove = vi.fn();
-const mockSubtaskCreate = vi.fn();
-const mockSubtaskUpdate = vi.fn();
+const mockPlansList = vi.fn();
+const mockPlansCreate = vi.fn();
+const mockSharedWithMe = vi.fn();
 
 vi.mock('../../services/categoryService', () => ({
   categoryService: {
@@ -26,11 +27,24 @@ vi.mock('../../services/taskService', () => ({
     create: (...args: unknown[]) => mockTaskCreate(...args),
     update: (...args: unknown[]) => mockTaskUpdate(...args),
     remove: (...args: unknown[]) => mockTaskRemove(...args),
-    createSubtask: (...args: unknown[]) => mockSubtaskCreate(...args),
-    updateSubtask: (...args: unknown[]) => mockSubtaskUpdate(...args),
+    createSubtask: vi.fn(),
+    updateSubtask: vi.fn(),
     deleteSubtask: vi.fn(),
     uploadAttachments: vi.fn(),
     deleteAttachment: vi.fn(),
+  },
+}));
+
+vi.mock('../../services/workingPlanService', () => ({
+  workingPlanService: {
+    list: (...args: unknown[]) => mockPlansList(...args),
+    create: (...args: unknown[]) => mockPlansCreate(...args),
+  },
+}));
+
+vi.mock('../../services/taskShareService', () => ({
+  taskShareService: {
+    listSharedWithMe: (...args: unknown[]) => mockSharedWithMe(...args),
   },
 }));
 
@@ -40,29 +54,32 @@ describe('TasksPage', () => {
     mockCategoryList.mockResolvedValue([
       { categoryId: 1, userId: 1, categoryName: 'PBKK', createdAt: '2026-12-19T00:00:00Z' },
     ]);
+    mockPlansList.mockResolvedValue([]);
+    mockSharedWithMe.mockResolvedValue([]);
   });
 
-  it('renders empty state when no tasks exist', async () => {
+  it('renders empty state and default filters including Done', async () => {
     mockTaskList.mockResolvedValue([]);
     render(<TasksPage />);
 
     expect(await screen.findByText(/no tasks yet/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /all tasks/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /uncategorized/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^done$/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'PBKK' })).toBeInTheDocument();
   });
 
-  it('creates a new task and displays it in the list', async () => {
+  it('creates a task via the 2-step Add Task modal', async () => {
     const user = userEvent.setup();
     mockTaskList.mockResolvedValue([]);
     mockTaskCreate.mockResolvedValue({
       taskId: 10,
       userId: 1,
-      categoryId: 1,
-      category: { categoryId: 1, userId: 1, categoryName: 'PBKK', createdAt: '' },
+      categoryId: null,
+      category: null,
       title: 'Build Tududu API',
       description: null,
-      deadline: '2026-12-25T00:00:00.000Z',
+      deadline: null,
       isCompleted: false,
       completedAt: null,
       isSubmitted: false,
@@ -71,13 +88,17 @@ describe('TasksPage', () => {
       updatedAt: '',
       subtasks: [],
       attachments: [],
+      workingPlans: [],
     });
 
     render(<TasksPage />);
     await screen.findByText(/no tasks yet/i);
 
-    await user.type(screen.getByLabelText(/task title/i), 'Build Tududu API');
     await user.click(screen.getByRole('button', { name: /add task/i }));
+    await user.type(screen.getByLabelText(/task name/i), 'Build Tududu API');
+    await user.click(screen.getByRole('button', { name: /^next$/i }));
+    expect(screen.getByRole('grid', { name: /existing working plans calendar/i })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /^save$/i }));
 
     await waitFor(() => {
       expect(mockTaskCreate).toHaveBeenCalled();
@@ -85,7 +106,7 @@ describe('TasksPage', () => {
     });
   });
 
-  it('requires confirmation before reverting submitted status and keeps subtask completion independent', async () => {
+  it('displays minimal card info and opens TaskDetailModal on click with status confirmation', async () => {
     const user = userEvent.setup();
     const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false);
 
@@ -106,21 +127,28 @@ describe('TasksPage', () => {
         updatedAt: '',
         subtasks: [{ subtaskId: 5, taskId: 1, title: 'Step 1', isCompleted: false, createdAt: '' }],
         attachments: [],
+        workingPlans: [],
       },
     ]);
 
     render(<TasksPage />);
     expect(await screen.findByText('Submitted Task')).toBeInTheDocument();
-    expect(screen.getByText('0/1 subtasks')).toBeInTheDocument();
+    expect(screen.getByText('0% Completed')).toBeInTheDocument();
+    expect(screen.getByText('0/1 Subtasks Completed')).toBeInTheDocument();
+    expect(screen.getByText('Status : Submitted')).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: /submitted/i }));
+    // Clicking card opens TaskDetailModal
+    await user.click(screen.getAllByRole('button', { name: /submitted task/i })[0]);
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /revert to completed - not submitted/i }));
     expect(confirmSpy).toHaveBeenCalled();
     expect(mockTaskUpdate).not.toHaveBeenCalled();
 
     confirmSpy.mockRestore();
   });
 
-  it('switches to deadline Calendar View inside My Tasks', async () => {
+  it('switches to deadline Calendar View using icon toggle', async () => {
     const user = userEvent.setup();
     mockTaskList.mockResolvedValue([
       {
@@ -139,6 +167,7 @@ describe('TasksPage', () => {
         updatedAt: '',
         subtasks: [],
         attachments: [],
+        workingPlans: [],
       },
     ]);
 

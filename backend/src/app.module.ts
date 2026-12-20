@@ -12,6 +12,7 @@ import { PrismaModule } from './prisma/prisma.module';
 import { SubtasksModule } from './subtasks/subtasks.module';
 import { TaskSharesModule } from './task-shares/task-shares.module';
 import { TasksModule } from './tasks/tasks.module';
+import { UsersModule } from './users/users.module';
 import { WorkingPlansModule } from './working-plans/working-plans.module';
 
 @Module({
@@ -35,6 +36,7 @@ import { WorkingPlansModule } from './working-plans/working-plans.module';
     AttachmentsModule,
     WorkingPlansModule,
     TaskSharesModule,
+    UsersModule,
   ],
   controllers: [AppController],
   providers: [

@@ -1,10 +1,11 @@
 import { Attachment, Subtask, Task } from '../types';
-import { apiFetch } from './apiClient';
+import { apiFetch, apiFetchBlob } from './apiClient';
 
 export interface CreateTaskPayload {
   title: string;
   description?: string;
-  deadline?: string;
+  deadline?: string | null;
+  deadlineTime?: string | null;
   categoryId?: number | null;
 }
 
@@ -12,6 +13,7 @@ export interface UpdateTaskPayload {
   title?: string;
   description?: string | null;
   deadline?: string | null;
+  deadlineTime?: string | null;
   categoryId?: number | null;
   isCompleted?: boolean;
   isSubmitted?: boolean;
@@ -86,5 +88,12 @@ export const taskService = {
     return apiFetch<void>(`/attachments/${attachmentId}`, {
       method: 'DELETE',
     });
+  },
+
+  fetchAttachmentBlob(
+    attachmentId: number,
+    disposition: 'inline' | 'attachment',
+  ): Promise<Blob> {
+    return apiFetchBlob(`/attachments/${attachmentId}/content?disposition=${disposition}`);
   },
 };

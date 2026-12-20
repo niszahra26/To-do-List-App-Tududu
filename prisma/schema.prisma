@@ -4,6 +4,7 @@
 
 generator client {
   provider = "prisma-client-js"
+  output   = "../backend/node_modules/.prisma/client"
 }
 
 datasource db {
@@ -46,9 +47,10 @@ model Task {
   userId      Int       @map("user_id")
   categoryId  Int?      @map("category_id")
   title       String    @db.VarChar(255)
-  description String?   @db.Text
-  deadline    DateTime? @db.Date
-  isCompleted Boolean   @default(false) @map("is_completed")
+  description  String?   @db.Text
+  deadline     DateTime? @db.Date
+  deadlineTime String?   @map("deadline_time") @db.VarChar(5)
+  isCompleted  Boolean   @default(false) @map("is_completed")
   completedAt DateTime? @map("completed_at") @db.DateTime(0)
   isSubmitted Boolean   @default(false) @map("is_submitted")
   submittedAt DateTime? @map("submitted_at") @db.DateTime(0)
@@ -84,6 +86,8 @@ model Attachment {
   taskId       Int      @map("task_id")
   fileName     String   @map("file_name") @db.VarChar(255)
   filePath     String   @map("file_path") @db.VarChar(500)
+  fileSize     Int      @default(0) @map("file_size")
+  mimeType     String   @default("application/octet-stream") @map("mime_type") @db.VarChar(120)
   uploadedAt   DateTime @default(now()) @map("uploaded_at") @db.DateTime(0)
 
   task Task @relation(fields: [taskId], references: [taskId], onDelete: Cascade)

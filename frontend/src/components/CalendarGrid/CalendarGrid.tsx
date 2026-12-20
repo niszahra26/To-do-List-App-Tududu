@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { getTodayDateString } from '../../utils/taskStatus';
 import { Button } from '../Button/Button';
 import styles from './CalendarGrid.module.css';
 
@@ -6,6 +7,9 @@ export interface CalendarEntry {
   id: string;
   date: string; // YYYY-MM-DD
   label: string;
+  taskName?: string;
+  deadlineDate?: string | null;
+  deadlineTime?: string | null;
   isCompleted?: boolean;
   kind: 'planned' | 'deadline';
 }
@@ -29,7 +33,9 @@ export function CalendarGrid({ entries, ariaLabel, initialMonth }: CalendarGridP
     const base = initialMonth ?? new Date();
     return new Date(base.getFullYear(), base.getMonth(), 1);
   });
+  const [hoveredEntryId, setHoveredEntryId] = useState<string | null>(null);
 
+  const todayKey = getTodayDateString();
   const year = cursor.getFullYear();
   const month = cursor.getMonth();
   const firstWeekday = new Date(year, month, 1).getDay();
@@ -71,39 +77,74 @@ export function CalendarGrid({ entries, ariaLabel, initialMonth }: CalendarGridP
         </Button>
       </div>
 
-      <div className={styles.grid} role="grid" aria-label={ariaLabel}>
-        {WEEKDAYS.map((day) => (
-          <div key={day} className={styles.dayHeader} role="columnheader">
-            {day}
-          </div>
-        ))}
-        {cells.map((cell) => {
-          const dayEntries = cell.day ? (entriesByDate.get(cell.key) ?? []) : [];
-          return (
-            <div
-              key={cell.key}
-              role="gridcell"
-              className={`${styles.cell} ${cell.day === null ? styles.cellMuted : ''}`}
-            >
-              {cell.day !== null && <span className={styles.dayNum}>{cell.day}</span>}
-              {dayEntries.map((entry) => (
-                <div
-                  key={entry.id}
-                  title={entry.label}
-                  className={[
-                    styles.item,
-                    entry.kind === 'deadline' ? styles.itemDeadline : '',
-                    entry.isCompleted ? styles.itemCompleted : '',
-                  ]
-                    .filter(Boolean)
-                    .join(' ')}
-                >
-                  {entry.label}
-                </div>
-              ))}
+      <div className={styles.scrollWrap}>
+        <div className={styles.grid} role="grid" aria-label={ariaLabel}>
+          {WEEKDAYS.map((day) => (
+            <div key={day} className={styles.dayHeader} role="columnheader">
+              {day}
             </div>
-          );
-        })}
+          ))}
+          {cells.map((cell) => {
+            const dayEntries = cell.day ? (entriesByDate.get(cell.key) ?? []) : [];
+            const isToday = cell.day !== null && cell.key === todayKey;
+
+            return (
+              <div
+                key={cell.key}
+                role="gridcell"
+                aria-current={isToday ? 'date' : undefined}
+                className={[
+                  styles.cell,
+                  cell.day === null ? styles.cellMuted : '',
+                  isToday ? styles.cellToday : '',
+                ]
+                  .filter(Boolean)
+                  .join(' ')}
+              >
+                {cell.day !== null && (
+                  <span className={`${styles.dayNum} ${isToday ? styles.dayNumToday : ''}`}>
+                    {cell.day}
+                  </span>
+                )}
+                {dayEntries.map((entry) => (
+                  <div
+                    key={entry.id}
+                    className={styles.itemWrap}
+                    onMouseEnter={() => setHoveredEntryId(entry.id)}
+                    onMouseLeave={() => setHoveredEntryId(null)}
+                  >
+                    <div
+                      tabIndex={0}
+                      onFocus={() => setHoveredEntryId(entry.id)}
+                      onBlur={() => setHoveredEntryId(null)}
+                      className={[
+                        styles.item,
+                        entry.kind === 'deadline' ? styles.itemDeadline : '',
+                        entry.isCompleted ? styles.itemCompleted : '',
+                      ]
+                        .filter(Boolean)
+                        .join(' ')}
+                    >
+                      {entry.label}
+                    </div>
+
+                    {hoveredEntryId === entry.id && (
+                      <div className={styles.tooltip} role="tooltip">
+                        <span className={styles.tooltipLabel}>Due</span>
+                        <strong>{entry.taskName ?? entry.label}</strong>
+                        <span>
+                          {entry.deadlineDate
+                            ? `${entry.deadlineDate.slice(0, 10)}${entry.deadlineTime ? ` ${entry.deadlineTime}` : ''}`
+                            : 'No deadline'}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            );
+          })}
+        </div>
       </div>
     </div>
   );

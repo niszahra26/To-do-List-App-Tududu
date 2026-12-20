@@ -14,6 +14,14 @@ export class CreateWorkingPlanDto {
   @ApiProperty({ example: '2026-12-22', description: 'YYYY-MM-DD planned working date' })
   @IsDateString()
   plannedDate!: string;
+
+  @ApiPropertyOptional({
+    example: '2026-12-24',
+    description: 'Optional inclusive YYYY-MM-DD end date for multi-day planning',
+  })
+  @IsOptional()
+  @IsDateString()
+  endDate?: string;
 }
 
 export class UpdateWorkingPlanDto {

@@ -1,3 +1,4 @@
+import { CalendarDays, CalendarX2, List } from 'lucide-react';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Button } from '../../components/Button/Button';
 import { CalendarGrid, type CalendarEntry } from '../../components/CalendarGrid/CalendarGrid';
@@ -5,6 +6,16 @@ import { taskService } from '../../services/taskService';
 import { workingPlanService } from '../../services/workingPlanService';
 import { Task, WorkingPlan } from '../../types';
 import styles from './WorkingPlanPage.module.css';
+
+function formatDayHeading(dateStr: string): string {
+  const [y, m, d] = dateStr.slice(0, 10).split('-').map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString('en-US', {
+    weekday: 'short',
+    month: 'long',
+    day: 'numeric',
+    year: 'numeric',
+  });
+}
 
 export function WorkingPlanPage() {
   const [plans, setPlans] = useState<WorkingPlan[]>([]);
@@ -16,6 +27,7 @@ export function WorkingPlanPage() {
   const [selectedTaskId, setSelectedTaskId] = useState<string>('');
   const [selectedSubtaskId, setSelectedSubtaskId] = useState<string>('');
   const [plannedDate, setPlannedDate] = useState<string>('');
+  const [expandedUnscheduledId, setExpandedUnscheduledId] = useState<number | null>(null);
 
   const loadData = useCallback(async () => {
     setIsLoading(true);
@@ -40,7 +52,7 @@ export function WorkingPlanPage() {
 
   const selectedTask = tasks.find((t) => String(t.taskId) === selectedTaskId);
   const scheduledTaskIds = new Set(plans.map((p) => p.taskId));
-  const decideLaterTasks = tasks.filter((t) => !scheduledTaskIds.has(t.taskId));
+  const unscheduledTasks = tasks.filter((t) => !scheduledTaskIds.has(t.taskId));
 
   async function handleCreatePlan(event: FormEvent) {
     event.preventDefault();
@@ -94,15 +106,30 @@ export function WorkingPlanPage() {
     }
   }
 
-  const calendarEntries: CalendarEntry[] = plans.map((plan) => ({
-    id: `plan-${plan.planId}`,
-    date: plan.plannedDate.slice(0, 10),
-    label: plan.subtask
-      ? `${plan.task?.title ?? 'Task'} — ${plan.subtask.title}`
-      : (plan.task?.title ?? `Task #${plan.taskId}`),
-    isCompleted: plan.task?.isCompleted,
-    kind: 'planned',
-  }));
+  // Group plans by YYYY-MM-DD
+  const plansByDay = new Map<string, WorkingPlan[]>();
+  for (const plan of [...plans].sort((a, b) => a.plannedDate.localeCompare(b.plannedDate))) {
+    const key = plan.plannedDate.slice(0, 10);
+    const list = plansByDay.get(key) ?? [];
+    list.push(plan);
+    plansByDay.set(key, list);
+  }
+
+  const calendarEntries: CalendarEntry[] = plans.map((plan) => {
+    const fullTask = tasks.find((t) => t.taskId === plan.taskId) ?? plan.task;
+    return {
+      id: `plan-${plan.planId}`,
+      date: plan.plannedDate.slice(0, 10),
+      label: plan.subtask
+        ? `${fullTask?.title ?? 'Task'} — ${plan.subtask.title}`
+        : (fullTask?.title ?? `Task #${plan.taskId}`),
+      taskName: fullTask?.title,
+      deadlineDate: fullTask?.deadline,
+      deadlineTime: fullTask?.deadlineTime,
+      isCompleted: fullTask?.isCompleted,
+      kind: 'planned',
+    };
+  });
 
   return (
     <div className={styles.page}>
@@ -113,19 +140,25 @@ export function WorkingPlanPage() {
             Schedule when you intend to work on tasks (separate from deadlines).
           </p>
         </div>
-        <div className={styles.viewToggle}>
-          <Button
-            variant={viewMode === 'list' ? 'primary' : 'secondary'}
+        <div className={styles.viewToggle} role="group" aria-label="View mode">
+          <button
+            type="button"
+            aria-label="List View"
+            aria-pressed={viewMode === 'list'}
+            className={`${styles.iconToggleBtn} ${viewMode === 'list' ? styles.iconToggleBtnActive : ''}`}
             onClick={() => setViewMode('list')}
           >
-            List View
-          </Button>
-          <Button
-            variant={viewMode === 'calendar' ? 'primary' : 'secondary'}
+            <List size={18} />
+          </button>
+          <button
+            type="button"
+            aria-label="Calendar View"
+            aria-pressed={viewMode === 'calendar'}
+            className={`${styles.iconToggleBtn} ${viewMode === 'calendar' ? styles.iconToggleBtnActive : ''}`}
             onClick={() => setViewMode('calendar')}
           >
-            Calendar View
-          </Button>
+            <CalendarDays size={18} />
+          </button>
         </div>
       </div>
 
@@ -209,65 +242,100 @@ export function WorkingPlanPage() {
           {plans.length === 0 ? (
             <p>No planned working dates yet.</p>
           ) : (
-            <ul className={styles.list}>
-              {plans.map((plan) => (
-                <li key={plan.planId} className={styles.planRow}>
-                  <div className={styles.planInfo}>
-                    {plan.task && (
-                      <input
-                        type="checkbox"
-                        aria-label={`Mark ${plan.task.title} as completed`}
-                        checked={plan.task.isCompleted}
-                        onChange={() => void handleToggleTaskComplete(plan.task!)}
-                      />
-                    )}
-                    <div>
-                      <strong className={plan.task?.isCompleted ? styles.completed : undefined}>
-                        {plan.task?.title ?? `Task #${plan.taskId}`}
-                      </strong>
-                      {plan.subtask && <div>Subtask: {plan.subtask.title}</div>}
-                      <div className={styles.meta}>
-                        <span>Planned: {plan.plannedDate.slice(0, 10)}</span>
-                        {plan.task?.deadline && (
-                          <span>Due: {plan.task.deadline.slice(0, 10)}</span>
+            Array.from(plansByDay.entries()).map(([dateKey, dayPlans]) => (
+              <div key={dateKey} className={styles.dayGroup}>
+                <h3 className={styles.dayHeading}>{formatDayHeading(dateKey)}</h3>
+                <ul className={styles.list}>
+                  {dayPlans.map((plan) => (
+                    <li key={plan.planId} className={styles.planRow}>
+                      <div className={styles.planInfo}>
+                        {plan.task && (
+                          <input
+                            type="checkbox"
+                            aria-label={`Mark ${plan.task.title} as completed`}
+                            checked={plan.task.isCompleted}
+                            onChange={() => void handleToggleTaskComplete(plan.task!)}
+                          />
                         )}
+                        <div>
+                          <strong className={plan.task?.isCompleted ? styles.completed : undefined}>
+                            {plan.task?.title ?? `Task #${plan.taskId}`}
+                          </strong>
+                          {plan.subtask && <div>Subtask: {plan.subtask.title}</div>}
+                          {plan.task?.deadline && (
+                            <div className={styles.meta}>
+                              <span>
+                                Due: {plan.task.deadline.slice(0, 10)}
+                                {plan.task.deadlineTime ? ` ${plan.task.deadlineTime}` : ''}
+                              </span>
+                            </div>
+                          )}
+                        </div>
                       </div>
-                    </div>
-                  </div>
 
-                  <div className={styles.actions}>
-                    <input
-                      type="date"
-                      aria-label={`Reschedule ${plan.task?.title ?? 'plan'}`}
-                      className={styles.input}
-                      value={plan.plannedDate.slice(0, 10)}
-                      onChange={(e) => void handleReschedule(plan.planId, e.target.value)}
-                    />
-                    <Button variant="danger" onClick={() => void handleRemovePlan(plan.planId)}>
-                      Remove
-                    </Button>
-                  </div>
-                </li>
-              ))}
-            </ul>
+                      <div className={styles.actions}>
+                        <input
+                          type="date"
+                          aria-label={`Reschedule ${plan.task?.title ?? 'plan'}`}
+                          className={styles.input}
+                          value={plan.plannedDate.slice(0, 10)}
+                          onChange={(e) => void handleReschedule(plan.planId, e.target.value)}
+                        />
+                        <button
+                          type="button"
+                          className={styles.iconBtn}
+                          aria-label={`Remove working day for ${plan.task?.title ?? 'task'}`}
+                          title="Remove assigned working day (does not delete task)"
+                          onClick={() => void handleRemovePlan(plan.planId)}
+                        >
+                          <CalendarX2 size={18} />
+                        </button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))
           )}
         </section>
       )}
 
       <section className={styles.card}>
-        <h2 className={styles.sectionTitle}>Decide Later (Unscheduled Tasks)</h2>
-        {decideLaterTasks.length === 0 ? (
+        <h2 className={styles.sectionTitle}>Unscheduled Tasks</h2>
+        {unscheduledTasks.length === 0 ? (
           <p>All tasks have at least one planned working date.</p>
         ) : (
           <ul className={styles.list}>
-            {decideLaterTasks.map((task) => (
-              <li key={task.taskId} className={styles.planRow}>
-                <span>{task.title}</span>
-                {task.deadline && (
-                  <span className={styles.meta}>Due: {task.deadline.slice(0, 10)}</span>
-                )}
-              </li>
-            ))}
+            {unscheduledTasks.map((task) => {
+              const isExpanded = expandedUnscheduledId === task.taskId;
+              return (
+                <li key={task.taskId} className={styles.planRow} style={{ display: 'block' }}>
+                  <button
+                    type="button"
+                    className={styles.unscheduledBtn}
+                    aria-expanded={isExpanded}
+                    onClick={() => setExpandedUnscheduledId(isExpanded ? null : task.taskId)}
+                  >
+                    <span>{task.title}</span>
+                    <span className={styles.meta}>{isExpanded ? 'Hide' : 'Details'}</span>
+                  </button>
+                  {isExpanded && (
+                    <div className={styles.unscheduledDetails}>
+                      {task.description && <span>{task.description}</span>}
+                      <span>
+                        Deadline:{' '}
+                        {task.deadline
+                          ? `${task.deadline.slice(0, 10)}${task.deadlineTime ? ` ${task.deadlineTime}` : ''}`
+                          : 'No Deadline'}
+                      </span>
+                      {(task.subtasks?.length ?? 0) > 0 && (
+                        <span>Subtasks: {task.subtasks!.map((s) => s.title).join(', ')}</span>
+                      )}
+                    </div>
+                  )}
+                </li>
+              );
+            })}
           </ul>
         )}
       </section>

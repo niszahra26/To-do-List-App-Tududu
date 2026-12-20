@@ -26,6 +26,8 @@ export interface Attachment {
   taskId: number;
   fileName: string;
   filePath: string;
+  fileSize: number;
+  mimeType: string;
   uploadedAt: string;
 }
 
@@ -37,6 +39,7 @@ export interface Task {
   title: string;
   description: string | null;
   deadline: string | null;
+  deadlineTime: string | null;
   isCompleted: boolean;
   completedAt: string | null;
   isSubmitted: boolean;
@@ -45,6 +48,7 @@ export interface Task {
   updatedAt: string;
   subtasks?: Subtask[];
   attachments?: Attachment[];
+  workingPlans?: WorkingPlan[];
 }
 
 export interface WorkingPlan {

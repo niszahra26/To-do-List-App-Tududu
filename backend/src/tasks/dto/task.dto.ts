@@ -5,6 +5,7 @@ import {
   IsInt,
   IsOptional,
   IsString,
+  Matches,
   MaxLength,
   MinLength,
 } from 'class-validator';
@@ -24,7 +25,12 @@ export class CreateTaskDto {
   @ApiPropertyOptional({ example: '2026-12-25', description: 'YYYY-MM-DD date' })
   @IsOptional()
   @IsDateString()
-  deadline?: string;
+  deadline?: string | null;
+
+  @ApiPropertyOptional({ example: '23:59', description: 'HH:mm 24-hour time' })
+  @IsOptional()
+  @Matches(/^([01]\d|2[0-3]):[0-5]\d$/, { message: 'deadlineTime must be in HH:mm format' })
+  deadlineTime?: string | null;
 
   @ApiPropertyOptional({ example: 1 })
   @IsOptional()
@@ -49,6 +55,11 @@ export class UpdateTaskDto {
   @IsOptional()
   @IsDateString()
   deadline?: string | null;
+
+  @ApiPropertyOptional({ example: '23:59', nullable: true })
+  @IsOptional()
+  @Matches(/^([01]\d|2[0-3]):[0-5]\d$/, { message: 'deadlineTime must be in HH:mm format' })
+  deadlineTime?: string | null;
 
   @ApiPropertyOptional({ nullable: true })
   @IsOptional()
