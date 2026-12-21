@@ -13,18 +13,22 @@ datasource db {
 }
 
 model User {
-  userId       Int      @id @default(autoincrement()) @map("user_id")
-  name         String   @db.VarChar(100)
-  email        String   @unique(map: "uq_user_email") @db.VarChar(255)
-  passwordHash String   @map("password_hash") @db.VarChar(255)
-  createdAt    DateTime @default(now()) @map("created_at") @db.DateTime(0)
-  updatedAt    DateTime @updatedAt @map("updated_at") @db.DateTime(0)
+  userId                Int      @id @default(autoincrement()) @map("user_id")
+  name                  String   @db.VarChar(100)
+  email                 String   @unique(map: "uq_user_email") @db.VarChar(255)
+  passwordHash          String   @map("password_hash") @db.VarChar(255)
+  emailRemindersEnabled Boolean  @default(false) @map("email_reminders_enabled")
+  reminderDaysBefore    Int      @default(1) @map("reminder_days_before")
+  reminderTime          String   @default("09:00") @map("reminder_time") @db.VarChar(5)
+  createdAt             DateTime @default(now()) @map("created_at") @db.DateTime(0)
+  updatedAt             DateTime @updatedAt @map("updated_at") @db.DateTime(0)
 
-  categories         Category[]
-  tasks              Task[]
-  refreshTokens      RefreshToken[]
-  emailNotifications EmailNotification[]
-  sharedTasks        TaskShare[]        @relation("InvitedUserShares")
+  categories           Category[]
+  tasks                Task[]
+  refreshTokens        RefreshToken[]
+  emailNotifications   EmailNotification[]
+  sentShareInvitations TaskShare[]         @relation("InvitedByUserShares")
+  sharedTasks          TaskShare[]         @relation("InvitedUserShares")
 
   @@map("user")
 }
@@ -109,9 +113,11 @@ model WorkingPlan {
   @@map("working_plan")
 }
 
-enum TaskShareType {
-  EMAIL_INVITE
-  ACCESS_LINK
+enum TaskShareStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+  REVOKED
 }
 
 enum TaskSharePermission {
@@ -120,22 +126,22 @@ enum TaskSharePermission {
 }
 
 model TaskShare {
-  shareId       Int                 @id @default(autoincrement()) @map("share_id")
-  taskId        Int                 @map("task_id")
-  shareType     TaskShareType       @map("share_type")
-  permission    TaskSharePermission @default(VIEWER)
-  invitedEmail  String?             @map("invited_email") @db.VarChar(255)
-  invitedUserId Int?                @map("invited_user_id")
-  shareToken    String?             @unique(map: "uq_task_share_token") @map("share_token") @db.VarChar(128)
-  expiresAt     DateTime?           @map("expires_at") @db.DateTime(0)
-  revokedAt     DateTime?           @map("revoked_at") @db.DateTime(0)
-  createdAt     DateTime            @default(now()) @map("created_at") @db.DateTime(0)
-  updatedAt     DateTime            @updatedAt @map("updated_at") @db.DateTime(0)
+  shareId         Int                 @id @default(autoincrement()) @map("share_id")
+  taskId          Int                 @map("task_id")
+  permission      TaskSharePermission @default(VIEWER)
+  status          TaskShareStatus     @default(PENDING)
+  invitedByUserId Int                 @map("invited_by_user_id")
+  invitedUserId   Int                 @map("invited_user_id")
+  respondedAt     DateTime?           @map("responded_at") @db.DateTime(0)
+  revokedAt       DateTime?           @map("revoked_at") @db.DateTime(0)
+  createdAt       DateTime            @default(now()) @map("created_at") @db.DateTime(0)
+  updatedAt       DateTime            @updatedAt @map("updated_at") @db.DateTime(0)
 
-  task        Task  @relation(fields: [taskId], references: [taskId], onDelete: Cascade)
-  invitedUser User? @relation("InvitedUserShares", fields: [invitedUserId], references: [userId], onDelete: Cascade)
+  task          Task @relation(fields: [taskId], references: [taskId], onDelete: Cascade)
+  invitedByUser User @relation("InvitedByUserShares", fields: [invitedByUserId], references: [userId], onDelete: Cascade)
+  invitedUser   User @relation("InvitedUserShares", fields: [invitedUserId], references: [userId], onDelete: Cascade)
 
-  @@unique([taskId, invitedEmail], map: "uq_task_share_task_email")
+  @@unique([taskId, invitedUserId], map: "uq_task_share_task_user")
   @@map("task_share")
 }
 
@@ -160,6 +166,7 @@ model EmailNotification {
   scheduledAt    DateTime  @map("scheduled_at") @db.DateTime(0)
   sentAt         DateTime? @map("sent_at") @db.DateTime(0)
   status         String    @db.VarChar(30)
+  errorMessage   String?   @map("error_message") @db.Text
   createdAt      DateTime  @default(now()) @map("created_at") @db.DateTime(0)
 
   user User  @relation(fields: [userId], references: [userId], onDelete: Cascade)

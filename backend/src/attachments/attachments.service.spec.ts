@@ -1,5 +1,6 @@
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
+import { TaskAccessService } from '../common/auth/task-access.service';
 import { LocalStorageService } from '../common/storage/local-storage.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { AttachmentsService, MAX_ATTACHMENT_SIZE_BYTES } from './attachments.service';
@@ -11,6 +12,7 @@ describe('AttachmentsService', () => {
   let service: AttachmentsService;
   let prisma: {
     task: { findUnique: jest.Mock };
+    taskShare: { findUnique: jest.Mock };
     attachment: {
       count: jest.Mock;
       findUnique: jest.Mock;
@@ -23,6 +25,7 @@ describe('AttachmentsService', () => {
   beforeEach(async () => {
     prisma = {
       task: { findUnique: jest.fn() },
+      taskShare: { findUnique: jest.fn().mockResolvedValue(null) },
       attachment: {
         count: jest.fn().mockResolvedValue(0),
         findUnique: jest.fn(),
@@ -39,6 +42,7 @@ describe('AttachmentsService', () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         AttachmentsService,
+        TaskAccessService,
         { provide: PrismaService, useValue: prisma },
         { provide: LocalStorageService, useValue: storage },
       ],
@@ -137,8 +141,10 @@ describe('AttachmentsService', () => {
 
   describe('getFileAccessInfo & remove', () => {
     it('serves inline for images/PDFs and forces attachment for docx', async () => {
+      prisma.task.findUnique.mockResolvedValue({ taskId: 1, userId: 1 });
       prisma.attachment.findUnique.mockResolvedValueOnce({
         attachmentId: 5,
+        taskId: 1,
         fileName: 'notes.pdf',
         filePath: 'safe-uuid.pdf',
         mimeType: 'application/pdf',
@@ -155,6 +161,7 @@ describe('AttachmentsService', () => {
 
       prisma.attachment.findUnique.mockResolvedValueOnce({
         attachmentId: 6,
+        taskId: 1,
         fileName: 'doc.docx',
         filePath: 'safe-uuid.docx',
         mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
@@ -166,8 +173,10 @@ describe('AttachmentsService', () => {
     });
 
     it('throws ForbiddenException for another user attachment', async () => {
+      prisma.task.findUnique.mockResolvedValue({ taskId: 1, userId: 99 });
       prisma.attachment.findUnique.mockResolvedValue({
         attachmentId: 5,
+        taskId: 1,
         fileName: 'notes.pdf',
         filePath: 'safe-uuid.pdf',
         task: { userId: 99 },
@@ -177,8 +186,10 @@ describe('AttachmentsService', () => {
     });
 
     it('deletes attachment record and removes file from storage', async () => {
+      prisma.task.findUnique.mockResolvedValue({ taskId: 1, userId: 1 });
       prisma.attachment.findUnique.mockResolvedValue({
         attachmentId: 5,
+        taskId: 1,
         filePath: 'safe-uuid.pdf',
         task: { userId: 1 },
       });

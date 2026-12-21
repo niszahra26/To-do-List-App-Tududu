@@ -2,6 +2,9 @@ export interface User {
   userId: number;
   name: string;
   email: string;
+  emailRemindersEnabled?: boolean;
+  reminderDaysBefore?: number;
+  reminderTime?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -49,6 +52,7 @@ export interface Task {
   subtasks?: Subtask[];
   attachments?: Attachment[];
   workingPlans?: WorkingPlan[];
+  currentUserRole?: 'OWNER' | 'EDITOR' | 'VIEWER';
 }
 
 export interface WorkingPlan {
@@ -61,25 +65,40 @@ export interface WorkingPlan {
   subtask?: Subtask | null;
 }
 
-export type TaskShareType = 'EMAIL_INVITE' | 'ACCESS_LINK';
+export type TaskShareStatus = 'PENDING' | 'ACCEPTED' | 'DECLINED' | 'REVOKED';
 export type TaskSharePermission = 'VIEWER' | 'EDITOR';
 
 export interface TaskShare {
   shareId: number;
   taskId: number;
-  shareType: TaskShareType;
   permission: TaskSharePermission;
-  invitedEmail: string | null;
-  invitedUserId: number | null;
-  shareToken: string | null;
-  expiresAt: string | null;
-  revokedAt: string | null;
+  status: TaskShareStatus;
+  respondedAt: string | null;
   createdAt: string;
-  updatedAt: string;
+  invitedUser: {
+    userId: number;
+    name: string;
+    email: string;
+  };
 }
 
 export interface SharedWithMeItem {
   shareId: number;
   permission: TaskSharePermission;
+  respondedAt: string | null;
+  createdAt: string;
+  ownerName: string;
   task: Task;
+}
+
+export interface PendingShareRequest {
+  shareId: number;
+  taskTitle: string;
+  senderName: string;
+  createdAt: string;
+}
+
+export interface SharedWithMeResponse {
+  accepted: SharedWithMeItem[];
+  pending: PendingShareRequest[];
 }

@@ -1,5 +1,6 @@
 import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
+import { TaskAccessService } from '../common/auth/task-access.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { SubtasksService } from './subtasks.service';
 
@@ -7,12 +8,14 @@ describe('SubtasksService', () => {
   let service: SubtasksService;
   let prisma: {
     task: { findUnique: jest.Mock };
+    taskShare: { findUnique: jest.Mock };
     subtask: { findUnique: jest.Mock; create: jest.Mock; update: jest.Mock; delete: jest.Mock };
   };
 
   beforeEach(async () => {
     prisma = {
       task: { findUnique: jest.fn() },
+      taskShare: { findUnique: jest.fn().mockResolvedValue(null) },
       subtask: {
         findUnique: jest.fn(),
         create: jest.fn(),
@@ -22,7 +25,11 @@ describe('SubtasksService', () => {
     };
 
     const module: TestingModule = await Test.createTestingModule({
-      providers: [SubtasksService, { provide: PrismaService, useValue: prisma }],
+      providers: [
+        SubtasksService,
+        TaskAccessService,
+        { provide: PrismaService, useValue: prisma },
+      ],
     }).compile();
 
     service = module.get<SubtasksService>(SubtasksService);
@@ -45,6 +52,7 @@ describe('SubtasksService', () => {
 
   describe('update', () => {
     it('updates subtask completion without touching parent task', async () => {
+      prisma.task.findUnique.mockResolvedValue({ taskId: 1, userId: 1 });
       prisma.subtask.findUnique.mockResolvedValue({
         subtaskId: 10,
         taskId: 1,
@@ -64,6 +72,7 @@ describe('SubtasksService', () => {
 
   describe('remove', () => {
     it('deletes owned subtask', async () => {
+      prisma.task.findUnique.mockResolvedValue({ taskId: 1, userId: 1 });
       prisma.subtask.findUnique.mockResolvedValue({
         subtaskId: 10,
         taskId: 1,

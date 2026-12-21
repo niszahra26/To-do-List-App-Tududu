@@ -14,4 +14,16 @@ export const userService = {
     });
     return res.user;
   },
+
+  async updateNotificationPreferences(payload: {
+    emailRemindersEnabled: boolean;
+    reminderDaysBefore?: number;
+    reminderTime?: string;
+  }): Promise<User> {
+    const res = await apiFetch<{ user: User }>('/users/me/notification-preferences', {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    });
+    return res.user;
+  },
 };

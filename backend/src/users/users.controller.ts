@@ -3,6 +3,7 @@ import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagg
 import { SanitizedUser } from '../auth/auth.service';
 import { AuthenticatedUser, CurrentUser } from '../auth/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { UpdateNotificationPreferencesDto } from './dto/update-notification-preferences.dto';
 import { UpdateProfileDto } from './dto/update-profile.dto';
 import { UsersService } from './users.service';
 
@@ -30,6 +31,17 @@ export class UsersController {
     @Body() dto: UpdateProfileDto,
   ): Promise<{ user: SanitizedUser }> {
     const profile = await this.usersService.updateProfile(user.userId, dto);
+    return { user: profile };
+  }
+
+  @Patch('me/notification-preferences')
+  @ApiOperation({ summary: 'Update authenticated user email reminder preferences' })
+  @ApiResponse({ status: 200, description: 'Notification preferences updated.' })
+  async updateNotificationPreferences(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: UpdateNotificationPreferencesDto,
+  ): Promise<{ user: SanitizedUser }> {
+    const profile = await this.usersService.updateNotificationPreferences(user.userId, dto);
     return { user: profile };
   }
 }

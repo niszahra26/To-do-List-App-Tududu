@@ -1,6 +1,5 @@
-import { SharedWithMeItem, Task, TaskShare, TaskSharePermission } from '../types';
+import { SharedWithMeResponse, TaskShare, TaskSharePermission } from '../types';
 import { apiFetch } from './apiClient';
-import { UpdateTaskPayload } from './taskService';
 
 export const taskShareService = {
   listForTask(taskId: number): Promise<TaskShare[]> {
@@ -11,34 +10,29 @@ export const taskShareService = {
     taskId: number,
     email: string,
     permission: TaskSharePermission,
-    exclusive = false,
   ): Promise<TaskShare> {
     return apiFetch<TaskShare>(`/tasks/${taskId}/shares/email`, {
       method: 'POST',
-      body: JSON.stringify({ email, permission, exclusive }),
+      body: JSON.stringify({ email, permission }),
     });
   },
 
-  createAccessLink(
-    taskId: number,
-    permission: TaskSharePermission,
-    exclusive = false,
-  ): Promise<TaskShare> {
-    return apiFetch<TaskShare>(`/tasks/${taskId}/shares/link`, {
-      method: 'POST',
-      body: JSON.stringify({ permission, exclusive }),
-    });
-  },
-
-  regenerateLink(shareId: number): Promise<TaskShare> {
-    return apiFetch<TaskShare>(`/task-shares/${shareId}/regenerate`, {
+  accept(shareId: number): Promise<void> {
+    return apiFetch<void>(`/task-shares/${shareId}/accept`, {
       method: 'POST',
     });
   },
 
-  extendLink(shareId: number): Promise<TaskShare> {
-    return apiFetch<TaskShare>(`/task-shares/${shareId}/extend`, {
+  decline(shareId: number): Promise<void> {
+    return apiFetch<void>(`/task-shares/${shareId}/decline`, {
       method: 'POST',
+    });
+  },
+
+  updateRole(shareId: number, permission: TaskSharePermission): Promise<TaskShare> {
+    return apiFetch<TaskShare>(`/task-shares/${shareId}/role`, {
+      method: 'PATCH',
+      body: JSON.stringify({ permission }),
     });
   },
 
@@ -48,20 +42,7 @@ export const taskShareService = {
     });
   },
 
-  listSharedWithMe(): Promise<SharedWithMeItem[]> {
-    return apiFetch<SharedWithMeItem[]>('/tasks/shared-with-me');
-  },
-
-  getByToken(
-    token: string,
-  ): Promise<{ permission: TaskSharePermission; expiresAt: string | null; task: Task }> {
-    return apiFetch(`/task-shares/link/${encodeURIComponent(token)}`);
-  },
-
-  updateByToken(token: string, payload: UpdateTaskPayload): Promise<Task> {
-    return apiFetch<Task>(`/task-shares/link/${encodeURIComponent(token)}`, {
-      method: 'PATCH',
-      body: JSON.stringify(payload),
-    });
+  listSharedWithMe(): Promise<SharedWithMeResponse> {
+    return apiFetch<SharedWithMeResponse>('/tasks/shared-with-me');
   },
 };

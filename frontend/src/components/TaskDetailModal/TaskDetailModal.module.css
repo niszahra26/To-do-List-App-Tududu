@@ -90,6 +90,11 @@
   color: var(--color-main);
 }
 
+.metaText {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+}
+
 .progressWrap {
   display: flex;
   align-items: center;

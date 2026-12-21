@@ -19,6 +19,7 @@ import styles from './TaskDetailModal.module.css';
 interface TaskDetailModalProps {
   task: Task;
   categories: Category[];
+  role?: 'OWNER' | 'EDITOR' | 'VIEWER';
   onClose: () => void;
   onTaskUpdated: (updated: Task) => void;
   onTaskDeleted: (taskId: number) => void;
@@ -27,10 +28,14 @@ interface TaskDetailModalProps {
 export function TaskDetailModal({
   task,
   categories,
+  role,
   onClose,
   onTaskUpdated,
   onTaskDeleted,
 }: TaskDetailModalProps) {
+  const effectiveRole = role ?? task.currentUserRole ?? 'OWNER';
+  const isOwner = effectiveRole === 'OWNER';
+  const canEdit = effectiveRole === 'OWNER' || effectiveRole === 'EDITOR';
   const { showSuccess } = useToast();
   const [error, setError] = useState<string | null>(null);
   const [showShareModal, setShowShareModal] = useState(false);
@@ -72,7 +77,10 @@ export function TaskDetailModal({
     if (!window.confirm(confirmMessage)) return;
     setError(null);
     try {
-      const updated = await taskService.update(task.taskId, payload);
+      const updated = await taskService.update(task.taskId, {
+        ...payload,
+        expectedUpdatedAt: task.updatedAt,
+      });
       onTaskUpdated(updated);
       showSuccess('Changes saved');
     } catch (err) {
@@ -93,9 +101,10 @@ export function TaskDetailModal({
       const updated = await taskService.update(task.taskId, {
         title: editTitle.trim(),
         description: editDescription.trim() || null,
-        categoryId: editCategoryId ? Number(editCategoryId) : null,
+        ...(isOwner ? { categoryId: editCategoryId ? Number(editCategoryId) : null } : {}),
         deadline: editDeadline || null,
         deadlineTime: editDeadline ? editDeadlineTime : null,
+        expectedUpdatedAt: task.updatedAt,
       });
       onTaskUpdated(updated);
       setShowEditModal(false);
@@ -311,22 +320,26 @@ export function TaskDetailModal({
             value={editDescription}
             onChange={(e) => setEditDescription(e.target.value)}
           />
-          <label className={styles.label} htmlFor="edit-task-category">
-            Category
-          </label>
-          <select
-            id="edit-task-category"
-            className={styles.select}
-            value={editCategoryId}
-            onChange={(e) => setEditCategoryId(e.target.value)}
-          >
-            <option value="">Uncategorized</option>
-            {categories.map((cat) => (
-              <option key={cat.categoryId} value={cat.categoryId}>
-                {cat.categoryName}
-              </option>
-            ))}
-          </select>
+          {isOwner && (
+            <>
+              <label className={styles.label} htmlFor="edit-task-category">
+                Category
+              </label>
+              <select
+                id="edit-task-category"
+                className={styles.select}
+                value={editCategoryId}
+                onChange={(e) => setEditCategoryId(e.target.value)}
+              >
+                <option value="">Uncategorized</option>
+                {categories.map((cat) => (
+                  <option key={cat.categoryId} value={cat.categoryId}>
+                    {cat.categoryName}
+                  </option>
+                ))}
+              </select>
+            </>
+          )}
           <div className={styles.formRow}>
             <div className={styles.formCol} style={{ flex: 1 }}>
               <label className={styles.label} htmlFor="edit-task-deadline">
@@ -423,9 +436,15 @@ export function TaskDetailModal({
           >
             {statusLabel}
           </span>
-          <span className={styles.badge}>
-            {task.category?.categoryName ?? 'Uncategorized'}
-          </span>
+          {isOwner ? (
+            <span className={styles.badge}>
+              {task.category?.categoryName ?? 'Uncategorized'}
+            </span>
+          ) : (
+            <span className={styles.badge}>
+              Role: {effectiveRole === 'EDITOR' ? 'Editor' : 'Viewer'}
+            </span>
+          )}
           {task.deadline && (
             <span>
               Due: {task.deadline.slice(0, 10)}
@@ -434,33 +453,40 @@ export function TaskDetailModal({
           )}
         </div>
 
-        <div className={styles.iconGroup}>
-          <Button variant="secondary" onClick={() => setShowEditModal(true)}>
-            Edit Task
-          </Button>
-          <button
-            type="button"
-            className={styles.iconBtn}
-            aria-label="Share task"
-            onClick={() => setShowShareModal(true)}
-          >
-            <Share2 size={16} />
-          </button>
-          <button
-            type="button"
-            className={styles.iconBtn}
-            aria-label="Delete task"
-            onClick={() => void handleDeleteTask()}
-          >
-            <Trash2 size={16} />
-          </button>
-        </div>
+        {canEdit && (
+          <div className={styles.iconGroup}>
+            <Button variant="secondary" onClick={() => setShowEditModal(true)}>
+              Edit Task
+            </Button>
+            {isOwner && (
+              <>
+                <button
+                  type="button"
+                  className={styles.iconBtn}
+                  aria-label="Share task"
+                  onClick={() => setShowShareModal(true)}
+                >
+                  <Share2 size={16} />
+                </button>
+                <button
+                  type="button"
+                  className={styles.iconBtn}
+                  aria-label="Delete task"
+                  onClick={() => void handleDeleteTask()}
+                >
+                  <Trash2 size={16} />
+                </button>
+              </>
+            )}
+          </div>
+        )}
       </div>
 
       {task.description && <p className={styles.description}>{task.description}</p>}
 
-      <div className={styles.section}>
-        <h3 className={styles.sectionTitle}>Task Status Actions</h3>
+      {canEdit && (
+        <div className={styles.section}>
+          <h3 className={styles.sectionTitle}>Task Status Actions</h3>
         <div className={styles.formRow}>
           {statusLabel === 'On Progress' && (
             <Button
@@ -511,6 +537,7 @@ export function TaskDetailModal({
           )}
         </div>
       </div>
+      )}
 
       <div className={styles.section}>
         <h3 className={styles.sectionTitle}>Subtasks</h3>
@@ -524,7 +551,7 @@ export function TaskDetailModal({
           </span>
         </div>
 
-        {subtasks.length === 0 && addSubtaskControl}
+        {canEdit && subtasks.length === 0 && addSubtaskControl}
 
         {subtasks.length > 0 && (
           <>
@@ -620,31 +647,34 @@ export function TaskDetailModal({
                           <input
                             type="checkbox"
                             checked={sub.isCompleted}
+                            disabled={!canEdit}
                             onChange={() => void handleToggleSubtask(sub)}
                           />{' '}
                           {sub.title}
                         </label>
-                        <div className={styles.iconGroup}>
-                          <Button
-                            variant="tertiary"
-                            onClick={() => startEditSubtask(sub)}
-                          >
-                            Edit
-                          </Button>
-                          <Button
-                            variant="tertiary"
-                            onClick={() => void handleDeleteSubtask(sub.subtaskId)}
-                          >
-                            Remove
-                          </Button>
-                        </div>
+                        {canEdit && (
+                          <div className={styles.iconGroup}>
+                            <Button
+                              variant="tertiary"
+                              onClick={() => startEditSubtask(sub)}
+                            >
+                              Edit
+                            </Button>
+                            <Button
+                              variant="tertiary"
+                              onClick={() => void handleDeleteSubtask(sub.subtaskId)}
+                            >
+                              Remove
+                            </Button>
+                          </div>
+                        )}
                       </>
                     )}
                   </li>
                 );
               })}
             </ul>
-            {addSubtaskControl}
+            {canEdit && addSubtaskControl}
           </>
         )}
       </div>
@@ -674,22 +704,27 @@ export function TaskDetailModal({
           onDelete={handleDeleteAttachment}
           onError={setError}
           deletingId={deletingAttachmentId}
+          readOnly={!canEdit}
         />
-        <input
-          type="file"
-          multiple
-          accept={ACCEPT_ATTACHMENT_ATTR}
-          aria-label="Attach files"
-          disabled={(task.attachments ?? []).length >= MAX_ATTACHMENTS_PER_TASK}
-          onChange={(e) => {
-            void handleUploadFiles(e.target.files);
-            e.target.value = '';
-          }}
-        />
-        <span className={styles.metaText}>
-          {(task.attachments ?? []).length}/{MAX_ATTACHMENTS_PER_TASK} attachments · Max 10 MB each
-          (JPG, JPEG, PNG, WEBP, PDF, DOCX, XLSX, PPTX, TXT)
-        </span>
+        {canEdit && (
+          <>
+            <input
+              type="file"
+              multiple
+              accept={ACCEPT_ATTACHMENT_ATTR}
+              aria-label="Attach files"
+              disabled={(task.attachments ?? []).length >= MAX_ATTACHMENTS_PER_TASK}
+              onChange={(e) => {
+                void handleUploadFiles(e.target.files);
+                e.target.value = '';
+              }}
+            />
+            <span className={styles.metaText}>
+              {(task.attachments ?? []).length}/{MAX_ATTACHMENTS_PER_TASK} attachments · Max 10 MB
+              each (JPG, JPEG, PNG, WEBP, PDF, DOCX, XLSX, PPTX, TXT)
+            </span>
+          </>
+        )}
       </div>
     </Modal>
   );

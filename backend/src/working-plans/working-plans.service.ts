@@ -1,11 +1,11 @@
 import {
   BadRequestException,
   ConflictException,
-  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 import { Prisma, WorkingPlan } from '@prisma/client';
+import { TaskAccessService } from '../common/auth/task-access.service';
 import { parseDateOnly } from '../common/utils/date.util';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateWorkingPlanDto, UpdateWorkingPlanDto } from './dto/working-plan.dto';
@@ -17,7 +17,10 @@ export interface WorkingPlanDateQuery {
 
 @Injectable()
 export class WorkingPlansService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly taskAccess: TaskAccessService,
+  ) {}
 
   async findAllForUser(userId: number, query: WorkingPlanDateQuery = {}): Promise<WorkingPlan[]> {
     const where: Prisma.WorkingPlanWhereInput = {
@@ -44,13 +47,7 @@ export class WorkingPlansService {
   }
 
   async create(userId: number, dto: CreateWorkingPlanDto): Promise<WorkingPlan> {
-    const task = await this.prisma.task.findUnique({ where: { taskId: dto.taskId } });
-    if (!task) {
-      throw new NotFoundException('Task not found');
-    }
-    if (task.userId !== userId) {
-      throw new ForbiddenException('You do not have access to this task');
-    }
+    await this.taskAccess.assertAccess(userId, dto.taskId, 'EDITOR');
 
     const subtaskId = dto.subtaskId ?? null;
     if (subtaskId !== null) {
@@ -120,14 +117,11 @@ export class WorkingPlansService {
   async update(userId: number, planId: number, dto: UpdateWorkingPlanDto): Promise<WorkingPlan> {
     const existing = await this.prisma.workingPlan.findUnique({
       where: { planId },
-      include: { task: { select: { userId: true } } },
     });
     if (!existing) {
       throw new NotFoundException('Working plan not found');
     }
-    if (existing.task.userId !== userId) {
-      throw new ForbiddenException('You do not have access to this working plan');
-    }
+    await this.taskAccess.assertAccess(userId, existing.taskId, 'EDITOR');
 
     const plannedDate = parseDateOnly(dto.plannedDate);
     const duplicate = await this.prisma.workingPlan.findFirst({
@@ -155,14 +149,11 @@ export class WorkingPlansService {
   async remove(userId: number, planId: number): Promise<void> {
     const existing = await this.prisma.workingPlan.findUnique({
       where: { planId },
-      include: { task: { select: { userId: true } } },
     });
     if (!existing) {
       throw new NotFoundException('Working plan not found');
     }
-    if (existing.task.userId !== userId) {
-      throw new ForbiddenException('You do not have access to this working plan');
-    }
+    await this.taskAccess.assertAccess(userId, existing.taskId, 'EDITOR');
 
     await this.prisma.workingPlan.delete({ where: { planId } });
   }

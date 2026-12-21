@@ -17,6 +17,7 @@ interface AttachmentListProps {
   onDelete: (attachmentId: number) => void | Promise<void>;
   onError?: (message: string) => void;
   deletingId?: number | null;
+  readOnly?: boolean;
 }
 
 interface ImagePreviewState {
@@ -46,6 +47,7 @@ export function AttachmentList({
   onDelete,
   onError,
   deletingId = null,
+  readOnly = false,
 }: AttachmentListProps) {
   const [loadingId, setLoadingId] = useState<number | null>(null);
   const [preview, setPreview] = useState<ImagePreviewState | null>(null);
@@ -156,16 +158,18 @@ export function AttachmentList({
                 </span>
               </button>
 
-              <button
-                type="button"
-                className={styles.removeBtn}
-                onClick={() => void onDelete(att.attachmentId)}
-                disabled={isDeleting || isBusy}
-                aria-label={`Remove ${att.fileName}`}
-                title={`Remove ${att.fileName}`}
-              >
-                <Trash2 size={15} aria-hidden="true" />
-              </button>
+              {!readOnly && (
+                <button
+                  type="button"
+                  className={styles.removeBtn}
+                  onClick={() => void onDelete(att.attachmentId)}
+                  disabled={isDeleting || isBusy}
+                  aria-label={`Remove ${att.fileName}`}
+                  title={`Remove ${att.fileName}`}
+                >
+                  <Trash2 size={15} aria-hidden="true" />
+                </button>
+              )}
             </li>
           );
         })}
