@@ -1,0 +1,63 @@
+:root {
+  /* Approved Tududu Color Palette */
+  --color-main: #132442;
+  --color-secondary: #3551a4;
+  --color-third: #d6e264;
+  --color-accent: #8ad6d6;
+  --color-accent-secondary: #80a1f8;
+
+  /* Semantic Color Roles (UI_GUIDELINES.md §5.1) */
+  --color-primary: #3551a4;
+  --color-primary-hover: #132442;
+  --color-background: #ffffff;
+  --color-surface: #ffffff;
+  --color-surface-secondary: #f4f6fa;
+  --color-text: #132442;
+  --color-text-muted: #52607a;
+  --color-border: #dce3ef;
+  --color-on-primary: #ffffff;
+
+  --color-success: #15803d;
+  --color-success-bg: #f0fdf4;
+  --color-success-border: #bbf7d0;
+  --color-warning: #b45309;
+  --color-danger: #dc2626;
+  --color-danger-bg: #fef2f2;
+  --color-danger-border: #fecaca;
+  --color-info: #3551a4;
+
+  /* Typography (UI_GUIDELINES.md §4.1 & §10) */
+  --font-family-base: 'Lato', system-ui, -apple-system, sans-serif;
+  --font-size-xs: 0.75rem;
+  --font-size-sm: 0.875rem;
+  --font-size-base: 1rem;
+  --font-size-lg: 1.125rem;
+  --font-size-xl: 1.25rem;
+  --font-size-2xl: 1.5rem;
+  --font-weight-regular: 400;
+  --font-weight-medium: 500;
+  --font-weight-semibold: 600;
+  --font-weight-bold: 700;
+  --line-height-base: 1.5;
+
+  /* Spacing scale */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+
+  /* Radius scale */
+  --radius-sm: 0.25rem;
+  --radius-md: 0.5rem;
+  --radius-lg: 0.75rem;
+  --radius-pill: 9999px;
+
+  /* Elevation */
+  --shadow-sm: 0 1px 2px rgba(19, 36, 66, 0.06);
+  --shadow-md: 0 4px 12px rgba(19, 36, 66, 0.1);
+
+  /* Transitions */
+  --transition-fast: 150ms ease;
+}
