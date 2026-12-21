@@ -20,6 +20,10 @@
 - `backend/` — NestJS REST API (`auth`, `categories`, `tasks`, `subtasks`, `attachments`, `working-plans`, `task-shares`)
 - `prisma/` — Prisma schema (`schema.prisma`) and MySQL migrations
 
+## Core Concept of Tududu
+
+[Core Concept](Tududu_Core_Concept.md)
+
 ## Setup & Running Locally
 
 1. **Configure environment variables:**
